@@ -6,6 +6,7 @@ import { getSessionUser, requireSessionUser } from '@/lib/authSession';
 import { apiError, apiSuccess, handleApiError } from '@/lib/errors';
 import { quizGenerateInputSchema } from '@/lib/validation';
 import { extractUserAiKeys, generateQuizWithAi, prepareUploadedFiles } from '@/lib/ai';
+import { processQuizContexts } from '@/lib/contextProcessor';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { verifyCsrfOrigin } from '@/lib/csrf';
 import logger from '@/lib/logger';
@@ -60,12 +61,41 @@ export async function POST(req) {
     });
 
     const rawFiles = formData.getAll('files[]');
-    const files = await prepareUploadedFiles(rawFiles);
+    const uploadedFiles = await prepareUploadedFiles(rawFiles);
+
+    let parsedContexts = [];
+    const rawContextsJson = formData.get('contexts');
+    if (typeof rawContextsJson === 'string' && rawContextsJson.trim()) {
+      try {
+        const arr = JSON.parse(rawContextsJson);
+        if (Array.isArray(arr)) parsedContexts = arr.slice(0, 12);
+      } catch {
+        return apiError('Invalid contexts payload.', { status: 400, code: 'INVALID_CONTEXTS' });
+      }
+    }
+
+    const { combinedContextText, mediaFiles } = await processQuizContexts({
+      contexts: parsedContexts,
+      uploadedFiles,
+    });
+
+    const combinedDescription = [input.description, combinedContextText]
+      .filter((s) => s && s.trim())
+      .join('\n\n');
+
+    if (combinedDescription.length < 3 && mediaFiles.length === 0) {
+      return apiError('Please describe the topic or add at least one context source.', {
+        status: 400,
+        code: 'MISSING_CONTEXT',
+      });
+    }
+
     const userKeys = extractUserAiKeys(req);
 
     const { quiz: generatedQuiz, meta } = await generateQuizWithAi({
       ...input,
-      files,
+      description: combinedDescription.slice(0, 24000),
+      files: mediaFiles,
       userKeys,
     });
 
@@ -74,7 +104,11 @@ export async function POST(req) {
       userid: sessionUser.id,
       title: input.title || generatedQuiz.meta.title,
       category: input.category || generatedQuiz.meta.category || 'general_knowledge',
-      description: (generatedQuiz.meta.description || input.description).slice(0, 5000),
+      description: (
+        generatedQuiz.meta.description ||
+        input.description ||
+        'Generated from attached study context'
+      ).slice(0, 5000),
       total_questions: generatedQuiz.questions.length,
       visibility: input.visibility,
       level: input.level,

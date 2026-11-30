@@ -25,6 +25,12 @@ function parseRetryAfterMs(headerVal) {
 }
 
 function buildUserContent(prompt, files = [], { includeNativePdf = true } = {}) {
+  if (files.some((f) => f.isVideo)) {
+    throw new AiModelUnsupportedError(
+      'OpenRouter model adapter does not support raw video attachments.',
+      { provider: 'openrouter', status: 400 }
+    );
+  }
   const hasBinaryFiles = files.some((f) => f.isImage || (f.isPdf && includeNativePdf));
   const textBlocks = [];
   if (prompt) textBlocks.push(prompt);

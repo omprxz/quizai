@@ -6,7 +6,6 @@ import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import {
-  Sparkles,
   LayoutDashboard,
   Search,
   Layers,
@@ -81,12 +80,15 @@ export default function Header() {
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <Link
             href={isAuthenticated ? '/dashboard' : '/'}
-            className="flex items-center gap-2 font-display font-bold text-xl tracking-tight"
+            className="flex items-center shrink-0"
+            aria-label="QuizAI Home"
           >
-            <span className="p-1.5 rounded-xl bg-primary text-primary-content">
-              <Sparkles className="h-5 w-5" />
-            </span>
-            <span>QuizAI</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo.png"
+              alt="QuizAI"
+              className="h-9 w-auto object-contain"
+            />
           </Link>
 
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1">
@@ -152,7 +154,16 @@ export default function Header() {
                     aria-hidden="true"
                     className="w-7 h-7 rounded-full bg-primary/15 text-primary font-bold flex items-center justify-center text-xs overflow-hidden"
                   >
-                    {session.user.name?.[0]?.toUpperCase() || 'U'}
+                    {session.user.image ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={session.user.image}
+                        alt={session.user.name || 'User'}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      session.user.name?.[0]?.toUpperCase() || 'U'
+                    )}
                   </span>
                   <span className="hidden sm:inline max-w-[120px] truncate text-sm font-medium">
                     {session.user.name}

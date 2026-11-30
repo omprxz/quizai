@@ -24,7 +24,7 @@ export default function QuickRoomJoin() {
         type="text"
         value={roomCode}
         onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-        placeholder="Enter Live Room Code (e.g. X7K9Q2)"
+        placeholder="Enter 6-character room code"
         aria-label="Live room code"
         maxLength={8}
         className="input input-ghost input-sm flex-1 font-mono uppercase tracking-wider"

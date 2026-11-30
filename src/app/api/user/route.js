@@ -47,6 +47,7 @@ export async function POST(req) {
     const updates = {};
     if (parsed.name !== undefined) updates.name = parsed.name;
     if (parsed.leaderboardOptIn !== undefined) updates.leaderboardOptIn = parsed.leaderboardOptIn;
+    if (parsed.image !== undefined) updates.image = parsed.image;
 
     if (parsed.email !== undefined) {
       const existing = await User.findOne({

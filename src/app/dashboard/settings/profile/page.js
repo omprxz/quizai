@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useEffect, useId } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import { useSession } from 'next-auth/react';
-import { Share2, Copy, Check, Award, Flame, Sparkles } from 'lucide-react';
+import { Share2, Copy, Check, Award, Flame, Sparkles, Camera, Trash2 } from 'lucide-react';
 import showToast from '@/components/showToast';
 import PasswordInput from '@/components/PasswordInput';
 import ApiKeysPanel from '@/components/ApiKeysPanel';
+import AvatarCropModal from '@/components/AvatarCropModal';
 import { Modal } from '@/components/ui';
 import { emailSchema } from '@/lib/validation';
 import { assertStrongPassword } from '@/lib/password';
@@ -15,10 +16,14 @@ export default function ProfileSettingsPage() {
   const nameId = useId();
   const emailId = useId();
 
+  const photoInputRef = useRef(null);
+
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [image, setImage] = useState('');
+  const [cropSource, setCropSource] = useState('');
   const [leaderboardOptIn, setLeaderboardOptIn] = useState(false);
   const [gamification, setGamification] = useState({ xp: 0, level: 1, streak: 0, badges: [] });
   const [oauthProviders, setOauthProviders] = useState([]);
@@ -42,6 +47,7 @@ export default function ProfileSettingsPage() {
         setUserId(d._id || '');
         setName(d.name || '');
         setEmail(d.email || '');
+        setImage(d.image || '');
         setLeaderboardOptIn(Boolean(d.leaderboardOptIn));
         setOauthProviders(d.oauthProviders || []);
         setGamification({
@@ -80,6 +86,7 @@ export default function ProfileSettingsPage() {
         body: JSON.stringify({
           name: name.trim(),
           email: emailCheck.data,
+          image: image || null,
           leaderboardOptIn,
         }),
       });
@@ -88,7 +95,7 @@ export default function ProfileSettingsPage() {
         showToast.error(data.message || 'Failed to update profile');
         return;
       }
-      await update({ name: name.trim(), email: emailCheck.data });
+      await update({ name: name.trim(), email: emailCheck.data, image: image || null });
       showToast.success('Profile updated!');
     } catch {
       showToast.error('Network error updating profile');
@@ -194,6 +201,90 @@ export default function ProfileSettingsPage() {
         className="card bg-base-100 border border-base-300 rounded-2xl p-6 space-y-4"
       >
         <h1 className="text-xl font-bold">Profile Settings</h1>
+
+        {/* Profile Photo Upload & 1:1 Cropper */}
+        <div className="flex flex-wrap items-center gap-4 pb-2 border-b border-base-300">
+          <div className="w-20 h-20 rounded-2xl border-2 border-base-300 bg-base-200 overflow-hidden flex items-center justify-center shrink-0">
+            {image ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={image} alt={name || 'Profile photo'} className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-2xl font-bold text-primary">
+                {(name || 'U').trim().charAt(0).toUpperCase()}
+              </span>
+            )}
+          </div>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Profile Photo</p>
+            <p className="text-xs text-base-content/65">
+              Upload an image and crop it into a 1:1 square before saving.
+            </p>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                if (file.size > 8 * 1024 * 1024) {
+                  showToast.error('Please select an image smaller than 8 MB.');
+                  return;
+                }
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (typeof reader.result === 'string') {
+                    setCropSource(reader.result);
+                  }
+                };
+                reader.readAsDataURL(file);
+              }}
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                className="btn btn-outline btn-sm gap-1.5"
+              >
+                <Camera className="h-4 w-4" /> Upload &amp; Crop Photo
+              </button>
+              {image && (
+                <button
+                  type="button"
+                  onClick={() => setImage('')}
+                  className="btn btn-ghost btn-sm text-error gap-1"
+                >
+                  <Trash2 className="h-4 w-4" /> Remove
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <AvatarCropModal
+          imageSrc={cropSource}
+          onCancel={() => setCropSource('')}
+          onCropComplete={async (croppedDataUrl) => {
+            setCropSource('');
+            setImage(croppedDataUrl);
+            try {
+              const res = await fetch('/api/user', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: croppedDataUrl }),
+              });
+              if (res.ok) {
+                await update({ image: croppedDataUrl });
+                showToast.success('Profile photo cropped & saved!');
+              } else {
+                showToast.error('Photo cropped — click Save Profile to retry saving.');
+              }
+            } catch {
+              showToast.error('Photo cropped — click Save Profile to retry saving.');
+            }
+          }}
+        />
 
         <div className="form-control">
           <label htmlFor={nameId} className="label py-1">

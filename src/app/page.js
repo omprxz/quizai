@@ -49,11 +49,13 @@ export default function HomePage() {
     <div className="min-h-screen bg-base-200 text-base-content">
       <header className="sticky top-0 z-40 bg-base-100/90 backdrop-blur border-b border-base-300">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 font-display font-bold text-xl">
-            <span className="p-1.5 rounded-xl bg-primary text-primary-content">
-              <Sparkles className="h-5 w-5" />
-            </span>
-            <span>QuizAI</span>
+          <Link href="/" className="flex items-center shrink-0" aria-label="QuizAI Home">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo.png"
+              alt="QuizAI"
+              className="h-9 w-auto object-contain"
+            />
           </Link>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-base-content/80">

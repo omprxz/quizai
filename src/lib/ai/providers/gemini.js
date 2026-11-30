@@ -97,7 +97,7 @@ export async function generateWithGemini({
   for (const file of files) {
     if (file.isText && file.extractedText) {
       parts.push({ text: `\n--- File: ${file.name} ---\n${file.extractedText}\n` });
-    } else if (file.base64 && (file.isImage || file.isPdf)) {
+    } else if (file.base64 && (file.isImage || file.isPdf || file.isVideo)) {
       parts.push({
         inlineData: {
           data: file.base64,

@@ -40,7 +40,7 @@ export default function JoinLiveRoomIndexPage() {
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="e.g. AB34CD"
+              placeholder="••••••"
               maxLength={8}
               className="input input-bordered text-center font-mono text-2xl tracking-[0.25em] uppercase"
               required

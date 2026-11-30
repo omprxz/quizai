@@ -128,7 +128,8 @@ export default function WebhooksDeployPage() {
   }, []);
 
   useEffect(() => {
-    fetchStatus();
+    const id = setTimeout(fetchStatus, 0);
+    return () => clearTimeout(id);
   }, [fetchStatus]);
 
   useEffect(() => {

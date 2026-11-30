@@ -4,7 +4,7 @@ import { useState, useRef, useId } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Sparkles,
-  Upload,
+  PlusCircle,
   X,
   Mic,
   MicOff,
@@ -12,9 +12,17 @@ import {
   ChevronLeft,
   Settings2,
   Eye,
+  Youtube,
+  Globe,
+  FileText,
+  Link2,
+  Image as ImageIcon,
+  Video,
+  FileSpreadsheet,
 } from 'lucide-react';
 import showToast from '@/components/showToast';
 import ApiKeysPanel from '@/components/ApiKeysPanel';
+import AddContextModal from '@/components/AddContextModal';
 import { getUserAiRequestHeaders } from '@/lib/browserCrypto';
 
 const THEMES = [
@@ -56,25 +64,42 @@ const QUESTION_TYPES = [
   { id: 'subjective', label: 'Subjective (AI Rubric)' },
 ];
 
-const MAX_FILES = 3;
-const MAX_FILE_SIZE = 4 * 1024 * 1024;
+const QUIZ_LANGUAGES = [
+  'English',
+  'Hindi',
+  'Spanish',
+  'French',
+  'German',
+  'Portuguese',
+  'Arabic',
+  'Japanese',
+  'Korean',
+  'Chinese (Simplified)',
+  'Italian',
+  'Russian',
+  'Bengali',
+  'Tamil',
+  'Telugu',
+  'Marathi',
+];
 
 export default function CreateQuizPage() {
   const router = useRouter();
   const titleId = useId();
   const descId = useId();
-  const fileInputRef = useRef(null);
   const recognitionRef = useRef(null);
 
   const [step, setStep] = useState(1);
   const [listening, setListening] = useState(false);
   const [loading, setLoading] = useState(false);
   const [progressMsg, setProgressMsg] = useState('');
+  const [contextModalOpen, setContextModalOpen] = useState(false);
 
   const [formData, setFormData] = useState({
     title: '',
     description: '',
     files: [],
+    contexts: [],
     total_questions: 5,
     visibility: 'public',
     level: 'Medium',
@@ -136,27 +161,8 @@ export default function CreateQuizPage() {
     setListening(true);
   };
 
-  const handleFileChange = (e) => {
-    const selected = Array.from(e.target.files || []);
-    if (!selected.length) return;
-
-    const valid = [];
-    for (const file of selected) {
-      if (formData.files.length + valid.length >= MAX_FILES) {
-        showToast.error(`Maximum ${MAX_FILES} files allowed.`);
-        break;
-      }
-      if (file.size > MAX_FILE_SIZE) {
-        showToast.error(`${file.name} exceeds 4MB limit.`);
-        continue;
-      }
-      valid.push(file);
-    }
-
-    if (valid.length > 0) {
-      setFormData((prev) => ({ ...prev, files: [...prev.files, ...valid] }));
-    }
-    e.target.value = '';
+  const addFiles = (newFiles) => {
+    setFormData((prev) => ({ ...prev, files: [...prev.files, ...newFiles] }));
   };
 
   const removeFile = (index) => {
@@ -166,10 +172,26 @@ export default function CreateQuizPage() {
     }));
   };
 
+  const addContext = (ctx) => {
+    setFormData((prev) => ({ ...prev, contexts: [...prev.contexts, ctx] }));
+  };
+
+  const removeContext = (id) => {
+    setFormData((prev) => ({
+      ...prev,
+      contexts: prev.contexts.filter((c) => c.id !== id),
+    }));
+  };
+
+  const hasContextOrDescription =
+    formData.description.trim().length >= 3 ||
+    formData.files.length > 0 ||
+    formData.contexts.length > 0;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (formData.description.trim().length < 3) {
-      showToast.error('Please describe your quiz topic (at least 3 characters).');
+    if (!hasContextOrDescription) {
+      showToast.error('Please describe your topic or add at least one context source.');
       setStep(1);
       return;
     }
@@ -195,6 +217,9 @@ export default function CreateQuizPage() {
       fd.append('shuffle_question', String(formData.shuffle_question));
       fd.append('shuffle_option', String(formData.shuffle_option));
       fd.append('theme', formData.theme);
+      if (formData.contexts.length > 0) {
+        fd.append('contexts', JSON.stringify(formData.contexts));
+      }
       formData.files.forEach((f) => fd.append('files[]', f));
 
       const aiHeaders = await getUserAiRequestHeaders();
@@ -278,52 +303,98 @@ export default function CreateQuizPage() {
                   onChange={(e) => handleField('description', e.target.value)}
                   placeholder="e.g., Photosynthesis light-dependent reactions and Calvin cycle for high school biology..."
                   className="textarea textarea-bordered w-full"
-                  required
                 />
                 <span className="text-xs text-base-content/60 text-right mt-1">
                   {5000 - formData.description.length} characters remaining
                 </span>
               </div>
 
-              <div className="space-y-2">
-                <span className="label-text font-medium block">
-                  Attach Study Materials (optional, max 3 files, 4MB each)
-                </span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept="image/*,application/pdf,.txt,.md,.csv"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="btn btn-outline btn-sm gap-2"
-                >
-                  <Upload className="h-4 w-4" /> Upload PDF, Image, or Notes
-                </button>
+              {/* Multi-Source Add Context Section */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="label-text font-medium block">
+                      Context Sources (optional)
+                    </span>
+                    <p className="text-xs text-base-content/65">
+                      Attach files, YouTube videos, web articles, media URLs, or Markdown/text notes.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setContextModalOpen(true)}
+                    className="btn btn-outline btn-primary btn-sm gap-1.5"
+                  >
+                    <PlusCircle className="h-4 w-4" />
+                    Add Context
+                  </button>
+                </div>
 
-                {formData.files.length > 0 && (
-                  <ul className="flex flex-wrap gap-2 pt-2">
-                    {formData.files.map((f, idx) => (
-                      <li
-                        key={`${f.name}-${idx}`}
-                        className="badge badge-lg gap-2 bg-base-200 border-base-300"
+                {(formData.files.length > 0 || formData.contexts.length > 0) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    {formData.files.map((file, idx) => (
+                      <div
+                        key={`${file.name}-${idx}`}
+                        className="flex items-center justify-between gap-2 bg-base-200 border border-base-300 rounded-xl px-3 py-2 text-xs"
                       >
-                        <span className="max-w-[160px] truncate text-xs">{f.name}</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          {file.type.startsWith('image/') ? (
+                            <ImageIcon className="h-4 w-4 text-primary shrink-0" />
+                          ) : file.type.startsWith('video/') ? (
+                            <Video className="h-4 w-4 text-secondary shrink-0" />
+                          ) : /\.(csv|xlsx|xls)$/i.test(file.name) ? (
+                            <FileSpreadsheet className="h-4 w-4 text-success shrink-0" />
+                          ) : (
+                            <FileText className="h-4 w-4 text-info shrink-0" />
+                          )}
+                          <span className="truncate font-medium">{file.name}</span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => removeFile(idx)}
-                          aria-label={`Remove ${f.name}`}
-                          className="hover:text-error"
+                          className="btn btn-ghost btn-xs hover:text-error"
+                          aria-label={`Remove ${file.name}`}
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
-                      </li>
+                      </div>
                     ))}
-                  </ul>
+
+                    {formData.contexts.map((ctx) => (
+                      <div
+                        key={ctx.id}
+                        className="flex items-center justify-between gap-2 bg-base-200 border border-base-300 rounded-xl px-3 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {ctx.type === 'youtube' ? (
+                            <Youtube className="h-4 w-4 text-error shrink-0" />
+                          ) : ctx.type === 'web_url' ? (
+                            <Globe className="h-4 w-4 text-info shrink-0" />
+                          ) : ctx.type === 'text' || ctx.type === 'markdown' ? (
+                            <FileText className="h-4 w-4 text-accent shrink-0" />
+                          ) : (
+                            <Link2 className="h-4 w-4 text-primary shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{ctx.label}</p>
+                            <p className="truncate text-[11px] text-base-content/60">
+                              {ctx.type === 'youtube'
+                                ? `YouTube (${ctx.transcriptLang})`
+                                : ctx.url || `${ctx.content?.length || 0} chars`}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeContext(ctx.id)}
+                          className="btn btn-ghost btn-xs hover:text-error"
+                          aria-label={`Remove ${ctx.label}`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
 
@@ -331,8 +402,8 @@ export default function CreateQuizPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (formData.description.trim().length < 3) {
-                      showToast.error('Please enter a topic description first.');
+                    if (!hasContextOrDescription) {
+                      showToast.error('Please enter a topic description or add a context source first.');
                       return;
                     }
                     setStep(2);
@@ -380,15 +451,19 @@ export default function CreateQuizPage() {
 
                 <div className="form-control">
                   <label className="label py-1">
-                    <span className="label-text font-medium">Language</span>
+                    <span className="label-text font-medium">Quiz Language</span>
                   </label>
-                  <input
-                    type="text"
+                  <select
                     value={formData.language}
                     onChange={(e) => handleField('language', e.target.value)}
-                    placeholder="English, Hindi, Spanish..."
-                    className="input input-bordered w-full"
-                  />
+                    className="select select-bordered w-full"
+                  >
+                    {QUIZ_LANGUAGES.map((lang) => (
+                      <option key={lang} value={lang}>
+                        {lang}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="form-control">
@@ -535,7 +610,10 @@ export default function CreateQuizPage() {
                 <p><strong>Title:</strong> {formData.title || 'Auto-generated by AI'}</p>
                 <p><strong>Questions:</strong> {formData.total_questions} ({formData.type.join(', ')})</p>
                 <p><strong>Difficulty &amp; Language:</strong> {formData.level} &bull; {formData.language}</p>
-                <p><strong>Attachments:</strong> {formData.files.length} file(s)</p>
+                <p>
+                  <strong>Context Sources:</strong> {formData.files.length} file(s),{' '}
+                  {formData.contexts.length} URL/note source(s)
+                </p>
               </div>
 
               {loading && (
@@ -589,6 +667,17 @@ export default function CreateQuizPage() {
         <ApiKeysPanel compact />
         </div>
       </div>
+
+      <AddContextModal
+        open={contextModalOpen}
+        onClose={() => setContextModalOpen(false)}
+        files={formData.files}
+        onAddFiles={addFiles}
+        onRemoveFile={removeFile}
+        contexts={formData.contexts}
+        onAddContext={addContext}
+        onRemoveContext={removeContext}
+      />
     </main>
   );
 }

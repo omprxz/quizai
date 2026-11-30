@@ -50,18 +50,20 @@ export const updateProfileSchema = z
     name: z.string().trim().min(2).max(100).optional(),
     email: emailSchema.optional(),
     leaderboardOptIn: z.boolean().optional(),
+    image: z.string().trim().max(500000).nullable().optional(),
   })
   .refine(
     (data) =>
       data.name !== undefined ||
       data.email !== undefined ||
-      data.leaderboardOptIn !== undefined,
+      data.leaderboardOptIn !== undefined ||
+      data.image !== undefined,
     { message: 'At least one field must be provided' }
   );
 
 export const quizGenerateInputSchema = z.object({
   title: z.string().trim().max(250).optional().default(''),
-  description: z.string().trim().min(3, 'Please describe the topic or upload a file').max(5000),
+  description: z.string().trim().max(5000).optional().default(''),
   total_questions: z.coerce.number().int().min(1).max(30),
   visibility: z.enum(['public', 'private']).default('public'),
   level: z.string().trim().min(1).max(40).default('Medium'),
