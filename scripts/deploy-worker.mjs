@@ -11,6 +11,15 @@ const logFile = path.join(deployDir, 'deploy.log');
 const modeArg = process.argv.find((a) => a.startsWith('--mode='))?.split('=')[1] || 'quick';
 const pm2Name = process.env.DEPLOY_PM2_NAME || 'quizai';
 
+// Detach from parent signals so PM2 restarting `quizai` never interrupts this worker
+for (const sig of ['SIGHUP', 'SIGTERM', 'SIGINT']) {
+  try {
+    process.on(sig, () => {});
+  } catch {
+    // ignore unsupported signals on Windows
+  }
+}
+
 function appendLog(line) {
   const ts = new Date().toISOString();
   fs.appendFileSync(logFile, `[${ts}] ${line}\n`, 'utf8');
@@ -24,6 +33,13 @@ function writeState(state) {
   fs.writeFileSync(stateFile, JSON.stringify(state, null, 2), 'utf8');
 }
 
+function recordWorkerPid() {
+  const state = readState();
+  state.pid = process.pid;
+  writeState(state);
+  appendLog(`Detached worker active (PID ${process.pid})`);
+}
+
 function updateStep(stepId, stepStatus, nextCurrentStep = null) {
   const state = readState();
   state.steps = state.steps.map((s) => (s.id === stepId ? { ...s, status: stepStatus } : s));
@@ -35,6 +51,45 @@ function updateStep(stepId, stepStatus, nextCurrentStep = null) {
   }
   writeState(state);
 }
+
+function failRun(stepId, message) {
+  try {
+    const s = readState();
+    s.status = 'failed';
+    s.finishedAt = new Date().toISOString();
+    s.error = message;
+    s.steps = (s.steps || []).map((st) => {
+      if (stepId && st.id === stepId) return { ...st, status: 'failed' };
+      if (st.status === 'pending' || st.status === 'running') {
+        return { ...st, status: 'skipped' };
+      }
+      return st;
+    });
+    s.lastDeployment = {
+      runId: s.runId,
+      mode: s.mode,
+      status: 'failed',
+      startedAt: s.startedAt,
+      finishedAt: s.finishedAt,
+      error: message,
+    };
+    writeState(s);
+  } catch {
+    // ignore secondary state write errors
+  }
+  appendLog(`FAILED${stepId ? ` at ${stepId}` : ''}: ${message}`);
+  appendLog('Running application was NOT restarted.');
+}
+
+process.on('uncaughtException', (err) => {
+  failRun(null, err?.message || 'Uncaught worker exception');
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (err) => {
+  failRun(null, err?.message || String(err) || 'Unhandled worker rejection');
+  process.exit(1);
+});
 
 function runCommand(cmd, args) {
   return new Promise((resolve) => {
@@ -67,41 +122,17 @@ function runCommand(cmd, args) {
 }
 
 async function main() {
+  recordWorkerPid();
   const state = readState();
   const isWin = process.platform === 'win32';
   const npmCmd = isWin ? 'npm.cmd' : 'npm';
   const pm2Cmd = isWin ? 'pm2.cmd' : 'pm2';
 
-  const failRun = (stepId, message) => {
-    const s = readState();
-    s.status = 'failed';
-    s.finishedAt = new Date().toISOString();
-    s.error = message;
-    s.steps = s.steps.map((st) => {
-      if (st.id === stepId) return { ...st, status: 'failed' };
-      if (st.status === 'pending' || st.status === 'running') {
-        return { ...st, status: 'skipped' };
-      }
-      return st;
-    });
-    s.lastDeployment = {
-      runId: s.runId,
-      mode: s.mode,
-      status: 'failed',
-      startedAt: s.startedAt,
-      finishedAt: s.finishedAt,
-      error: message,
-    };
-    writeState(s);
-    appendLog(`FAILED at ${stepId}: ${message}`);
-    appendLog('Running application was NOT restarted.');
-    process.exit(1);
-  };
-
   // 1. git pull origin main
   updateStep('git_pull', 'running', 'git_pull');
   if ((await runCommand('git', ['pull', 'origin', 'main'])) !== 0) {
-    return failRun('git_pull', 'git pull origin main failed.');
+    failRun('git_pull', 'git pull origin main failed.');
+    process.exit(1);
   }
   updateStep('git_pull', 'done', modeArg === 'full' ? 'npm_install' : 'npm_build');
 
@@ -112,7 +143,8 @@ async function main() {
       appendLog('npm install failed; retrying with npm install --force...');
       const forceCode = await runCommand(npmCmd, ['install', '--force']);
       if (forceCode !== 0) {
-        return failRun('npm_install', 'npm install and npm install --force both failed.');
+        failRun('npm_install', 'npm install and npm install --force both failed.');
+        process.exit(1);
       }
     }
     updateStep('npm_install', 'done', 'npm_build');
@@ -120,19 +152,22 @@ async function main() {
 
   // 3. npm run build (NEVER restart PM2 if build fails)
   if ((await runCommand(npmCmd, ['run', 'build'])) !== 0) {
-    return failRun('npm_build', 'npm run build failed. Running app was not restarted.');
+    failRun('npm_build', 'npm run build failed. Running app was not restarted.');
+    process.exit(1);
   }
   updateStep('npm_build', 'done', 'pm2_restart');
 
   // 4. pm2 restart quizai --update-env
   if ((await runCommand(pm2Cmd, ['restart', pm2Name, '--update-env'])) !== 0) {
-    return failRun('pm2_restart', `pm2 restart ${pm2Name} failed.`);
+    failRun('pm2_restart', `pm2 restart ${pm2Name} failed.`);
+    process.exit(1);
   }
   updateStep('pm2_restart', 'done', 'pm2_save');
 
   // 5. pm2 save
   if ((await runCommand(pm2Cmd, ['save'])) !== 0) {
-    return failRun('pm2_save', 'pm2 save failed.');
+    failRun('pm2_save', 'pm2 save failed.');
+    process.exit(1);
   }
   updateStep('pm2_save', 'done', null);
 
@@ -154,6 +189,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  appendLog(`Unhandled worker error: ${err?.message || err}`);
+  failRun(null, err?.message || 'Unhandled worker error');
   process.exit(1);
 });

@@ -27,6 +27,8 @@ export const DEPLOY_MODES = {
   },
 };
 
+const STARTUP_GRACE_MS = 5000;
+
 export function getDeployDir(rootDir = process.cwd()) {
   return path.join(rootDir, '.deploy');
 }
@@ -45,8 +47,9 @@ function isPidAlive(pid) {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    // EPERM means process exists under another user/context
+    return err?.code === 'EPERM';
   }
 }
 
@@ -69,12 +72,23 @@ export function readDeployState(rootDir = process.cwd()) {
 
   try {
     const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    // Recover cleanly if a previous detached worker crashed unexpectedly
-    if (state.status === 'running' && state.pid && !isPidAlive(state.pid)) {
-      state.status = 'failed';
-      state.finishedAt = new Date().toISOString();
-      state.error = state.error || 'Deployment worker exited unexpectedly.';
-      fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+    if (state.status === 'running') {
+      const startedMs = state.startedAt ? new Date(state.startedAt).getTime() : 0;
+      const pastGrace = !startedMs || Date.now() - startedMs > STARTUP_GRACE_MS;
+
+      if (state.pid) {
+        if (!isPidAlive(state.pid)) {
+          state.status = 'failed';
+          state.finishedAt = new Date().toISOString();
+          state.error = state.error || 'Deployment worker exited unexpectedly.';
+          fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+        }
+      } else if (pastGrace) {
+        state.status = 'failed';
+        state.finishedAt = new Date().toISOString();
+        state.error = 'Deployment worker failed to start within grace period.';
+        fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+      }
     }
     return state;
   } catch {
@@ -104,6 +118,21 @@ export function readDeployLogs(rootDir = process.cwd(), maxLines = 300) {
   } catch {
     return '';
   }
+}
+
+function buildWorkerEnv() {
+  const env = { ...process.env };
+  // Strip PM2 instance-specific vars so the detached worker & child npm/pm2
+  // commands are not tied to the running app's PM2 slot or PORT.
+  for (const key of ['pm_id', 'NODE_APP_INSTANCE', 'PORT', 'name', 'exec_mode']) {
+    delete env[key];
+  }
+  const nodeBinDir = path.dirname(process.execPath);
+  const currentPath = env.PATH || env.Path || '';
+  if (!currentPath.split(path.delimiter).includes(nodeBinDir)) {
+    env.PATH = currentPath ? `${nodeBinDir}${path.delimiter}${currentPath}` : nodeBinDir;
+  }
+  return env;
 }
 
 export function startDeployment(mode, rootDir = process.cwd()) {
@@ -148,16 +177,35 @@ export function startDeployment(mode, rootDir = process.cwd()) {
   fs.writeFileSync(stateFile, JSON.stringify(initialState, null, 2), 'utf8');
 
   const workerPath = path.join(rootDir, 'scripts', 'deploy-worker.mjs');
-  const child = spawn(process.execPath, [workerPath, `--mode=${mode}`, `--run=${runId}`], {
-    cwd: rootDir,
-    detached: true,
-    stdio: 'ignore',
-    env: process.env,
-  });
+  const outFd = fs.openSync(logFile, 'a');
+  const workerEnv = buildWorkerEnv();
 
-  initialState.pid = child.pid || null;
-  fs.writeFileSync(stateFile, JSON.stringify(initialState, null, 2), 'utf8');
-  child.unref();
+  try {
+    const isLinux = process.platform === 'linux';
+    const cmd = isLinux && fs.existsSync('/usr/bin/setsid') ? '/usr/bin/setsid' : process.execPath;
+    const args =
+      cmd === '/usr/bin/setsid'
+        ? ['-f', process.execPath, workerPath, `--mode=${mode}`, `--run=${runId}`]
+        : [workerPath, `--mode=${mode}`, `--run=${runId}`];
+
+    const child = spawn(cmd, args, {
+      cwd: rootDir,
+      detached: true,
+      stdio: ['ignore', outFd, outFd],
+      env: workerEnv,
+    });
+
+    // When not using setsid -f, record child.pid immediately;
+    // when using setsid -f, the worker itself writes its real PID on startup.
+    if (cmd !== '/usr/bin/setsid' && child.pid) {
+      initialState.pid = child.pid;
+      fs.writeFileSync(stateFile, JSON.stringify(initialState, null, 2), 'utf8');
+    }
+
+    child.unref();
+  } finally {
+    fs.closeSync(outFd);
+  }
 
   return initialState;
 }

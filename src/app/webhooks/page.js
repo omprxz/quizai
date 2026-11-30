@@ -103,24 +103,25 @@ export default function WebhooksDeployPage() {
   const fetchStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/webhooks/status', { cache: 'no-store' });
-      const data = await res.json();
-      if (res.status === 503) {
+      const data = await res.json().catch(() => null);
+      if (res.status === 503 && data?.code === 'DEPLOY_NOT_CONFIGURED') {
         setConfigured(false);
         setAuthenticated(false);
         return;
       }
-      setConfigured(true);
       if (res.status === 401) {
+        setConfigured(true);
         setAuthenticated(false);
         return;
       }
-      if (res.ok) {
+      if (res.ok && data) {
+        setConfigured(true);
         setAuthenticated(true);
         setDeployState(data.state || null);
         setLogs(data.logs || '');
       }
     } catch {
-      // Transient network error during PM2 restart — keep polling silently
+      // Transient 502/network error during PM2 restart — keep polling silently
     } finally {
       setCheckingAuth(false);
     }

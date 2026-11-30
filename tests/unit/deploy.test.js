@@ -76,6 +76,20 @@ describe('Deploy Auth & Runner Safety', () => {
 
       expect(readDeployState(tmpRoot).status).toBe('running');
       expect(() => startDeployment('quick', tmpRoot)).toThrow(/already in progress/i);
+
+      // Should allow startup grace when pid is not yet recorded within 5s
+      fs.writeFileSync(
+        path.join(deployDir, 'state.json'),
+        JSON.stringify({
+          status: 'running',
+          runId: 'grace123',
+          mode: 'quick',
+          pid: null,
+          startedAt: new Date().toISOString(),
+          steps: [],
+        })
+      );
+      expect(readDeployState(tmpRoot).status).toBe('running');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
