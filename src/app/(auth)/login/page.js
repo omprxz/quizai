@@ -14,6 +14,8 @@ const ERROR_MESSAGES = {
   EMAIL_NOT_VERIFIED: 'Please verify your email address before signing in.',
   OAuthAccountNotLinked:
     'This social account email is not verified or belongs to an existing account. Sign in with your original method.',
+  OAuthCallbackError:
+    'Unable to complete Google sign-in due to a server error. Please try again.',
   AccessDenied: 'Sign-in was cancelled or denied.',
 };
 

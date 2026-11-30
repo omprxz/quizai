@@ -1,3 +1,4 @@
+import dns from 'node:dns';
 import mongoose from 'mongoose';
 
 const globalForMongoose = globalThis;
@@ -25,11 +26,24 @@ export async function connectDb(uriOverride) {
   if (!cache.promise) {
     mongoose.set('strictQuery', true);
 
+    const connectOpts = {
+      bufferCommands: false,
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 5000,
+    };
+
     cache.promise = mongoose
-      .connect(uri, {
-        bufferCommands: false,
-        maxPoolSize: 10,
-        serverSelectionTimeoutMS: 5000,
+      .connect(uri, connectOpts)
+      .catch(async (error) => {
+        if (
+          uri.startsWith('mongodb+srv://') &&
+          /querySrv|ECONNREFUSED|ESERVFAIL/i.test(error?.message || '')
+        ) {
+          // Local/ISP DNS resolvers often refuse SRV lookups; retry with public resolvers
+          dns.setServers(['1.1.1.1', '8.8.8.8']);
+          return mongoose.connect(uri, connectOpts);
+        }
+        throw error;
       })
       .then((mongooseInstance) => mongooseInstance)
       .catch((error) => {

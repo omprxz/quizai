@@ -9,6 +9,7 @@ import { getEnv } from '@/lib/env';
 import { normalizeEmail } from '@/lib/validation';
 import { isProviderEmailVerified, resolveOAuthSignIn } from '@/lib/authLinking';
 import { checkRateLimit } from '@/lib/rateLimit';
+import logger from '@/lib/logger';
 
 class EmailUnverifiedError extends CredentialsSignin {
   code = 'EMAIL_NOT_VERIFIED';
@@ -101,29 +102,37 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
         return true;
       }
 
-      await connectDb();
-      const emailVerified = isProviderEmailVerified(account.provider, profile);
-      const resolution = await resolveOAuthSignIn({
-        provider: account.provider,
-        providerAccountId: account.providerAccountId,
-        email: user.email,
-        emailVerified,
-        name: user.name,
-        image: user.image,
-      });
+      try {
+        await connectDb();
+        const emailVerified = isProviderEmailVerified(account.provider, profile);
+        const resolution = await resolveOAuthSignIn({
+          provider: account.provider,
+          providerAccountId: account.providerAccountId,
+          email: user.email,
+          emailVerified,
+          name: user.name,
+          image: user.image,
+        });
 
-      if (!resolution.ok) {
-        return '/login?error=OAuthAccountNotLinked';
+        if (!resolution.ok) {
+          return '/login?error=OAuthAccountNotLinked';
+        }
+
+        const dbUser = resolution.user;
+        user.id = dbUser._id.toString();
+        user.name = dbUser.name;
+        user.email = dbUser.email;
+        user.image = dbUser.image || null;
+        user.role = dbUser.role || 'user';
+        user.emailVerified = dbUser.emailVerified || null;
+        return true;
+      } catch (err) {
+        logger.error('OAuth signIn callback failed', {
+          provider: account.provider,
+          message: err?.message || 'Unknown error',
+        });
+        return '/login?error=OAuthCallbackError';
       }
-
-      const dbUser = resolution.user;
-      user.id = dbUser._id.toString();
-      user.name = dbUser.name;
-      user.email = dbUser.email;
-      user.image = dbUser.image || null;
-      user.role = dbUser.role || 'user';
-      user.emailVerified = dbUser.emailVerified || null;
-      return true;
     },
   },
 });
