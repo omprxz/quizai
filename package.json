@@ -27,7 +27,7 @@
     "jspdf": "^4.2.1",
     "lucide-react": "^1.84.0",
     "mammoth": "^1.13.0",
-    "mongoose": "^8.24.11",
+    "mongoose": "^9.13.1",
     "next": "^16.4.6",
     "next-auth": "5.0.0-beta.32",
     "nodemailer": "^10.6.1",
