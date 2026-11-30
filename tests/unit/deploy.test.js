@@ -33,9 +33,13 @@ describe('Deploy Auth & Runner Safety', () => {
     expect(verifyDeploySessionToken(`${token}tampered`)).toBe(false);
   });
 
-  it('rejects short or missing DEPLOY_SECRET', () => {
-    process.env.DEPLOY_SECRET = 'short';
-    expect(verifyDeploySecretValue('short')).toBe(false);
+  it('rejects empty or missing DEPLOY_SECRET and accepts short secrets', () => {
+    process.env.DEPLOY_SECRET = 'a';
+    expect(verifyDeploySecretValue('a')).toBe(true);
+    expect(verifyDeploySecretValue('b')).toBe(false);
+
+    process.env.DEPLOY_SECRET = '';
+    expect(verifyDeploySecretValue('a')).toBe(false);
     expect(() => createDeploySessionToken()).toThrow(/DEPLOY_SECRET/);
   });
 

@@ -6,7 +6,7 @@ const SESSION_TTL_SEC = 60 * 60 * 8; // 8 hours
 
 export function getDeploySecret() {
   const secret = String(process.env.DEPLOY_SECRET || '').trim();
-  return secret.length >= 16 ? secret : '';
+  return secret.length >= 1 ? secret : '';
 }
 
 function sha256(value) {

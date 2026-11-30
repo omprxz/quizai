@@ -23,7 +23,7 @@ export async function POST(req) {
   try {
     if (!getDeploySecret()) {
       return apiError(
-        'Deploy dashboard is disabled: DEPLOY_SECRET (min 16 chars) is not configured on the server.',
+        'Deploy dashboard is disabled: DEPLOY_SECRET is not configured on the server.',
         { status: 503, code: 'DEPLOY_NOT_CONFIGURED' }
       );
     }

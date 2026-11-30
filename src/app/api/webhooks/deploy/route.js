@@ -18,7 +18,7 @@ export async function POST(req) {
     const { configured, authorized } = await isDeployRequestAuthorized(req);
     if (!configured) {
       return apiError(
-        'DEPLOY_SECRET (min 16 characters) is not configured on the server.',
+        'DEPLOY_SECRET is not configured on the server.',
         { status: 503, code: 'DEPLOY_NOT_CONFIGURED' }
       );
     }

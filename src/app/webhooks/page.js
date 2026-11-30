@@ -243,7 +243,7 @@ export default function WebhooksDeployPage() {
             <code className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-xs">
               DEPLOY_SECRET
             </code>{' '}
-            (minimum 16 characters) in your VPS <code className="font-mono text-xs">.env</code> file
+            in your VPS <code className="font-mono text-xs">.env</code> file
             and restart PM2 with <code className="font-mono text-xs">--update-env</code>.
           </p>
         </main>
