@@ -1,1091 +1,501 @@
 'use client';
-import React, { useState, useEffect, useRef } from 'react';
-import showToast from '@/components/showToast'
-import { useRouter } from 'next/navigation';
-import { IoMdSettings } from "react-icons/io";
-import axios from 'axios';
-import { RiLoader2Fill } from "react-icons/ri";
-import { MdErrorOutline } from "react-icons/md";
-import Link from 'next/link'
-import { AiOutlinePlusCircle, AiOutlineMinusCircle } from "react-icons/ai";
-import { BsStars } from "react-icons/bs";
-import $ from 'jquery';
-import dynamic from 'next/dynamic';
-import SpeechRecognition, { useSpeechRecognition } from 'react-speech-recognition';
-import Mic from '@/components/Mic';
-import '@/styles/buttonsComponent.css';
 
-const useJQueryConfirm = () => {
-  useEffect(() => {
-    const loadJQueryConfirm = async () => {
-      const jQueryConfirm = (await import('jquery-confirm')).default;
-      const jQueryConfirmCss = await import('jquery-confirm/dist/jquery-confirm.min.css');
-    };
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { Save, Sparkles, Plus, Trash2, ArrowLeft } from 'lucide-react';
+import showToast from '@/components/showToast';
+import { Modal } from '@/components/ui';
+import { getUserAiRequestHeaders } from '@/lib/browserCrypto';
 
-    loadJQueryConfirm();
-  }, []);
-};
+const THEMES = [
+  'quizai',
+  'quizai-dark',
+  'autumn',
+  'night',
+  'light',
+  'dark',
+  'coffee',
+  'corporate',
+  'retro',
+  'black',
+  'valentine',
+];
 
-export default function Page({ params }) {
+export default function EditQuizPage() {
+  const params = useParams();
   const router = useRouter();
-  const { quizid } = params;
-  useJQueryConfirm();
+  const quizid = params?.quizid;
 
-  const [isRotated, setIsRotated] = useState(false);
-  const [showCustomSettings, setShowCustomSettings] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [addQuestionsLoading, setAddQuestionsLoading] = useState(false);
-  const [titleErrMsg, setTitleErrMsg] = useState('');
-  const [formData, setFormData] = useState({
-    title: '',
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [quiz, setQuiz] = useState(null);
+
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiConfig, setAiConfig] = useState({
     description: '',
-    level: '',
-    category: '',
-    duration: '',
-    visibility: '',
-    passing_score: '',
-    language: '',
-    shuffle_question: false,
-    shuffle_option: false,
-    theme: '',
-    questions: []
-  });
-  const [aiModalVisible, setAiModalVisible] = useState(false);
-  const [aiFormData, setAiFormData] = useState({
-    useExistingTopic: true,
-    description: '',
-    type: ['single_correct'],
+    total_questions: 3,
     level: 'Medium',
     language: 'English',
-    total_questions: 1,
+    type: ['single_correct'],
   });
-  const [dataStatus, setDataStatus] = useState(0);
-  const [dataMsg, setDataMsg] = useState('Loading quiz data, please hold on...');
 
-  const themes = [
-    "autumn",
-    "night",
-    "light",
-    "dark",
-    "coffee",
-    "corporate",
-    "retro",
-    "black",
-    "valentine",
-    "night"
-  ]
-  const categories = [
-    { value: "art", text: "Art" }, { value: "business", text: "Business" }, { value: "comics", text: "Comics" }, { value: "current_events", text: "Current Events" }, { value: "economics", text: "Economics" }, { value: "entertainment", text: "Entertainment" }, { value: "food", text: "Food" }, { value: "general_knowledge", text: "General Knowledge" }, { value: "geography", text: "Geography" }, { value: "history", text: "History" }, { value: "languages", text: "Languages" }, { value: "literature", text: "Literature" }, { value: "math", text: "Math" }, { value: "movies", "text": "Movies" }, { value: "music", text: "Music" }, { value: "mythology", text: "Mythology" }, { value: "nature", text: "Nature" }, { value: "philosophy", text: "Philosophy" }, { value: "politics", text: "Politics" }, { value: "psychology", text: "Psychology" }, { value: "religion", text: "Religion" }, { value: "science", text: "Science" }, { value: "space", text: "Space" }, { value: "sports", text: "Sports" }, { value: "technology", text: "Technology" }
-  ];
+  useEffect(() => {
+    if (!quizid) return;
+    let active = true;
+    fetch(`/api/quiz/edit/${encodeURIComponent(quizid)}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Unable to load quiz');
+        return data.quiz;
+      })
+      .then((q) => {
+        if (!active) return;
+        setQuiz({
+          ...q,
+          duration: q.duration ?? '',
+          passing_score: q.passing_score ?? '',
+        });
+        setAiConfig((prev) => ({
+          ...prev,
+          description: q.description || '',
+          level: q.level || 'Medium',
+          language: q.language || 'English',
+        }));
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [quizid]);
 
-  const {
-    transcript,
-    listening,
-    resetTranscript,
-    browserSupportsSpeechRecognition,
-  } = useSpeechRecognition();
-
-  const aiTextareaRef = useRef(null);
-
-  const handleMic = () => {
-    if (listening) {
-      SpeechRecognition.stopListening();
-      const textarea = aiTextareaRef.current;
-      const cursorPosition = textarea.selectionStart;
-      let newText = aiFormData.description;
-      if (transcript.trim() !== "") {
-        newText =
-          aiFormData.description.slice(0, cursorPosition).trimEnd() +
-          ' ' +
-          transcript +
-          ' ' +
-          aiFormData.description.slice(cursorPosition).trimStart();
-      }
-      setAiFormData(prev => ({ ...prev, description: newText }));
-      resetTranscript();
-    } else {
-      resetTranscript();
-      SpeechRecognition.startListening({ continuous: true });
-    }
-  };
-
-  const handleChange = (event) => {
-    const { name, type, checked } = event.target;
-    if (type === 'checkbox') {
-      setFormData(prevData => ({ ...prevData, [name]: checked }));
-    } else {
-      if (name === 'title') {
-        if (event.target.value.length <= 250) {
-          setFormData(prevData => ({ ...prevData, [name]: event.target.value }));
-        } else {
-          setTitleErrMsg('Max title length limit is 250 chars');
-        }
-      } else {
-        setFormData(prevData => ({ ...prevData, [name]: event.target.value }));
-      }
-    }
-  };
-
-  const handleQuestionChange = (e, q_id) => {
-    setFormData(prev => ({
+  const updateQuestion = (index, patch) => {
+    setQuiz((prev) => ({
       ...prev,
-      questions: prev.questions.map(question =>
-        question._id === q_id ? { ...question, question_text: e.target.value } : question
-      )
+      questions: prev.questions.map((q, i) => (i === index ? { ...q, ...patch } : q)),
     }));
   };
 
-  const handleOptionChange = (e, q_id, o_id) => {
-    setFormData(prev => ({
+  const updateOptionText = (qIndex, optId, text) => {
+    setQuiz((prev) => ({
       ...prev,
-      questions: prev.questions.map(question =>
-        question._id === q_id
+      questions: prev.questions.map((q, i) =>
+        i === qIndex
           ? {
-            ...question,
-            options: question.options.map(option =>
-              option._id === o_id ? { ...option, text: e.target.value } : option
-            ),
-          }
-          : question
+              ...q,
+              options: q.options.map((o) => (o.id === optId ? { ...o, text } : o)),
+            }
+          : q
       ),
     }));
   };
 
-  const handleReasonChange = (e, q_id) => {
-    setFormData(prev => ({
+  const toggleCorrectOption = (qIndex, optId) => {
+    setQuiz((prev) => ({
       ...prev,
-      questions: prev.questions.map(question =>
-        question._id === q_id ? { ...question, reason: e.target.value } : question
-      ),
+      questions: prev.questions.map((q, i) => {
+        if (i !== qIndex) return q;
+        if (q.question_type === 'single_correct') {
+          return { ...q, correct_answers: [optId] };
+        }
+        const curr = (q.correct_answers || []).map(Number);
+        const next = curr.includes(optId) ? curr.filter((x) => x !== optId) : [...curr, optId];
+        return { ...q, correct_answers: next.length ? next : [optId] };
+      }),
     }));
   };
 
-  const handleAddQuestion = () => {
-    setFormData(prev => ({
+  const addBlankQuestion = () => {
+    setQuiz((prev) => ({
       ...prev,
       questions: [
         ...prev.questions,
         {
-          _id: Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15),
-          question_type: formData.type.includes('single_correct') ? "single_correct" : "multi_correct",
-          question_text: '',
-          options: [{ _id: Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15), id: 1, text: '' }, { _id: Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15), id: 2, text: '' }],
-          correct_answers: [],
-          reason: ''
+          question_type: 'single_correct',
+          question_text: 'New question',
+          options: [
+            { id: 1, text: 'Option A' },
+            { id: 2, text: 'Option B' },
+            { id: 3, text: 'Option C' },
+            { id: 4, text: 'Option D' },
+          ],
+          correct_answers: [1],
+          reason: '',
+          topic: '',
         },
       ],
     }));
   };
 
-  const handleRemoveQuestion = (q_id) => {
-    if (formData.questions.length === 1) {
-      showToast.error('At least one question is needed');
+  const removeQuestion = (index) => {
+    if ((quiz?.questions?.length || 0) <= 1) {
+      showToast.error('A quiz must have at least 1 question.');
       return;
     }
-    setFormData(prev => ({ ...prev, questions: prev.questions.filter(question => question._id !== q_id) }));
-  };
-
-  const handleAddOption = (q_id) => {
-    setFormData(prev => ({
+    setQuiz((prev) => ({
       ...prev,
-      questions: prev.questions.map(question =>
-        question._id === q_id
-          ? {
-            ...question,
-            options: [
-              ...question.options,
-              {
-                _id: Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15),
-                id: question.options.length + 1,
-                text: '',
-              },
-            ],
-          }
-          : question
-      ),
+      questions: prev.questions.filter((_, i) => i !== index),
     }));
   };
 
-  const handleRemoveOption = (q_id, o_id) => {
-    setFormData(prev => {
-      const updatedQuestions = prev.questions.map(question => {
-        if (question._id === q_id) {
-          if (question.options.length <= 2) {
-            showToast.error('At least two options are needed for each question');
-            return question;
-          }
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (!quiz) return;
+    setSaving(true);
+    try {
+      const payload = {
+        title: quiz.title,
+        description: quiz.description,
+        visibility: quiz.visibility,
+        level: quiz.level,
+        category: quiz.category || 'general_knowledge',
+        duration: quiz.duration !== '' && quiz.duration !== null ? Number(quiz.duration) : null,
+        passing_score:
+          quiz.passing_score !== '' && quiz.passing_score !== null
+            ? Number(quiz.passing_score)
+            : null,
+        language: quiz.language,
+        shuffle_question: Boolean(quiz.shuffle_question),
+        shuffle_option: Boolean(quiz.shuffle_option),
+        theme: quiz.theme || 'quizai',
+        questions: quiz.questions,
+      };
 
-          const optionIndexToRemove = question.options.findIndex(option => option._id === o_id);
-
-          const updatedOptions = question.options.filter(option => option._id !== o_id);
-
-          const updatedCorrectAnswers = question.correct_answers
-            .filter(answerId => answerId !== optionIndexToRemove + 1)
-            .map(answerId => (answerId > optionIndexToRemove + 1 ? answerId - 1 : answerId));
-
-          const reindexedOptions = updatedOptions.map((option, index) => ({ ...option, id: index + 1 }));
-
-          return {
-            ...question,
-            options: reindexedOptions,
-            correct_answers: updatedCorrectAnswers,
-          };
-        }
-        return question;
+      const res = await fetch(`/api/quiz/edit/${encodeURIComponent(quizid)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
-      return { ...prev, questions: updatedQuestions };
-    });
-  };
-
-  const handleCorrectAnswerChange = (q_id, o_id, checked) => {
-    setFormData(prev => {
-      const updatedQuestions = prev.questions.map(question => {
-        if (question._id === q_id) {
-          const optionIndex = question.options.findIndex(option => option._id === o_id);
-          let updatedCorrectAnswers = [...question.correct_answers];
-
-          if (checked) {
-            if (question.question_type === 'single_correct' && question.correct_answers.length > 0) {
-              updatedCorrectAnswers = [optionIndex + 1];
-            } else {
-              updatedCorrectAnswers.push(optionIndex + 1);
-            }
-          } else {
-            updatedCorrectAnswers = updatedCorrectAnswers.filter(id => id !== optionIndex + 1);
-          }
-
-          return { ...question, correct_answers: updatedCorrectAnswers };
-        }
-        return question;
-      });
-
-      return { ...prev, questions: updatedQuestions };
-    });
-  };
-
-  const handleShowCustomSettings = () => {
-    setIsRotated(!isRotated);
-    setShowCustomSettings(!showCustomSettings);
-  };
-
-  const handleSubmit = event => {
-    event.preventDefault();
-    setLoading(true);
-    const { title, duration, passing_score, questions } = formData;
-
-    if (title === '') {
-      showToast.error('Title must not be empty');
-      setLoading(false);
-      return;
-    }
-    if (title.length > 250) {
-      showToast.error('Max title chars limit is 250');
-      setLoading(false);
-      return;
-    }
-
-    if (duration && (!Number.isInteger(+duration) || +duration < 30 || +duration > 36000)) {
-      showToast.error('Duration must be an integer between 30 and 36000 seconds or null.');
-      setLoading(false);
-      return;
-    }
-    if (passing_score && (+passing_score > 100 || +passing_score < 0)) {
-      showToast.error('Passing score must be between 0 and 100 or exactly 0.');
-      setLoading(false);
-      return;
-    }
-    if (!Number.isInteger(+passing_score)) {
-      showToast.error('Passing score must be an integer.');
-      setLoading(false);
-      return;
-    }
-
-    for (const question of questions) {
-      if (question.question_text.trim() === '') {
-        showToast.error('Question text cannot be empty.');
-        setLoading(false);
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'Unable to save changes');
         return;
       }
-      if (question.question_type !== 'subjective' && question.options.some(option => ["", null, undefined].includes(option.text))) {
-        showToast.error("Any option text cannot be empty.");
-        setLoading(false);
-        return;
-      }
-      if (question.question_type !== 'subjective' && question.correct_answers.length === 0) {
-        showToast.error("At least one correct answer required for each MCQ question.");
-        setLoading(false);
-        return;
-      }
+      showToast.success('Quiz saved!');
+      router.refresh();
+    } catch {
+      showToast.error('Network error while saving quiz');
+    } finally {
+      setSaving(false);
     }
-
-    const processedData = {
-      ...formData,
-      theme: formData['theme'] ? formData['theme'] : 'autumn',
-      duration: formData.duration ? +formData.duration : null
-    };
-    console.log(processedData);
-    setLoading(true);
-    axios.put('/api/quiz/edit/' + quizid, processedData)
-      .then(response => {
-        showToast.success(response.data.message);
-        if (response.data.success) {
-          $.confirm({
-            title: 'Quiz Updated!',
-            content: `<p style="padding: 10px; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word;" class="form-control">Quiz has been successfully updated</p>`,
-            buttons: {
-              'cancel': {
-                text: 'Cancel',
-                btnClass: 'px-2',
-              },
-              'copy': {
-                text: 'Copy',
-                btnClass: 'px-2',
-                action: function () {
-                  if (navigator.clipboard) {
-                    navigator.clipboard.writeText(`${window.location.origin}/dashboard/quiz/${quizid}/view`).then(() => {
-                      showToast.success('Quiz link copied to clipboard!');
-                    }).catch((e) => {
-                      console.log(e);
-                      showToast.error('Error copying');
-                    });
-                  } else {
-                    const textArea = document.createElement('textarea');
-                    textArea.value = `${window.location.origin}/dashboard/quiz/${quizid}/view`;
-                    document.body.appendChild(textArea);
-                    textArea.select();
-                    try {
-                      document.execCommand('copy');
-                      showToast.success('Quiz link copied to clipboard!');
-                    } catch (e) {
-                      console.log(e);
-                      showToast.error('Error copying');
-                    }
-                    document.body.removeChild(textArea);
-                  }
-                }
-              },
-              'home': {
-                text: 'Home',
-                btnClass: 'px-2',
-                action: function () {
-                  router.push('/dashboard');
-                }
-              },
-            },
-            useBootstrap: true,
-            theme: 'supervan'
-          });
-        }
-      })
-      .catch((error) => {
-        console.log(error);
-        showToast.error(error.response.data.message);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
   };
 
-  useEffect(() => {
-    setFormData(prevData => ({ ...prevData }));
-  }, []);
+  const handleGenerateMore = async (e) => {
+    e.preventDefault();
+    setAiGenerating(true);
+    try {
+      const aiHeaders = await getUserAiRequestHeaders();
+      const res = await fetch('/api/quiz/edit/add/questions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...aiHeaders },
+        body: JSON.stringify({
+          ...aiConfig,
+          oldQuestions: (quiz?.questions || []).map((q) => q.question_text),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'Unable to generate questions');
+        return;
+      }
+      setQuiz((prev) => ({
+        ...prev,
+        questions: [...prev.questions, ...(data.questions || [])],
+      }));
+      setAiOpen(false);
+      showToast.success(`Added ${data.questions?.length || 0} AI questions! Click Save to persist.`);
+    } catch {
+      showToast.error('Network error generating questions');
+    } finally {
+      setAiGenerating(false);
+    }
+  };
 
-  function fetchQuizDetails(qId) {
-    axios.get('/api/quiz/edit/' + qId).then(res => {
-      setFormData(res.data.quiz);
-      setDataStatus(1);
-    }).catch((error) => {
-      setDataStatus(-1);
-      console.log(error);
-      setDataMsg(error?.response?.data?.message || error?.message);
-    });
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <span className="loading loading-spinner loading-lg text-primary" />
+      </div>
+    );
   }
 
-  useEffect(() => {
-    fetchQuizDetails(params.quizid);
-  }, []);
-
-  const handleAiFormChange = (event) => {
-    const { name, type, checked } = event.target;
-
-    if (type === 'checkbox') {
-      setAiFormData((prevData) => {
-        
-        if(['single_correct', 'multi_correct', 'subjective'].includes(name)){
-        const updatedType = checked
-          ? [...prevData.type, name]
-          : prevData.type.filter((item) => item !== name);
-          return {
-          ...prevData,
-          type: updatedType,
-        };
-        }
-        const newCheckState = {
-          ...prevData,
-          [name]: checked
-        }
-        return newCheckState
-        
-      });
-    } else {
-      setAiFormData((prevData) => ({
-        ...prevData,
-        [name]: event.target.value,
-      }));
-    }
-  };
-
-  const handleGenerateQuestions = () => {
-    setAddQuestionsLoading(true);
-    try {
-      const description = aiFormData.useExistingTopic ? formData.description : aiFormData.description;
-
-      const aiData = {
-        oldQuestions: formData.questions.map(question => question.question_text) || [],
-        description: description,
-        level: aiFormData.level ? aiFormData.level : "Medium",
-        type: aiFormData.type.length > 0 ? aiFormData.type : ['single_correct'],
-        language: aiFormData.language || "English",
-        total_questions: parseInt(aiFormData.total_questions) || 1
-      };
-      console.log(aiData);
-      if (aiData.description.length > 5000) {
-        showToast.error('Description must be less than 5000 characters');
-        setAddQuestionsLoading(false);
-        return null;
-      }
-      if (aiData.total_questions > 30 || aiData.total_questions < 1) {
-        showToast.error('Total number of questions must be between 1 and 30');
-        setAddQuestionsLoading(false);
-        return null;
-      }
-      axios.post('/api/quiz/edit/add/questions', aiData).then((res) => {
-        if (res.data.success) {
-          showToast.success(res.data.message);
-          setFormData(prev => ({ ...prev, questions: [...prev.questions, ...res.data.questions] }));
-          setAiModalVisible(false);
-          setAiFormData({
-            useExistingTopic: true,
-            description: '',
-            type: ['single_correct'],
-            level: 'Easy',
-            language: 'English',
-            total_questions: 1,
-          });
-        } else {
-          showToast.error(res.data.message || 'Failed to generate questions');
-        }
-      }).catch((e) => {
-        console.error(e);
-        showToast.error(e.response?.data?.message || e?.message);
-      }).finally(() => {
-        setAddQuestionsLoading(false);
-      });
-    } catch (err) {
-      console.error(err);
-    }
-  };
+  if (error || !quiz) {
+    return (
+      <main className="max-w-xl mx-auto px-4 py-12 text-center space-y-4">
+        <div className="alert alert-error">{error || 'Quiz not found'}</div>
+        <Link href="/dashboard" className="btn btn-outline btn-sm">
+          Back to Dashboard
+        </Link>
+      </main>
+    );
+  }
 
   return (
-    <>
-      {aiModalVisible && (
-        <div className="fixed inset-0 flex items-center justify-center z-50 bg-black bg-opacity-80 backdrop-blur-sm p-2 z-40 overflow-hidden">
-          <div className="bg-base-100 shadow-md shadow-neutral rounded-lg py-5 px-4 w-full max-w-xs relative z-30 overflow-auto">
-            <button
-              onClick={() => setAiModalVisible(false)}
-              className="absolute top-2.5 right-2.5"
-            >
-              <svg
-                className="h-6 w-6 text-primary"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={4}
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
-            <h2 className="text-lg font-semibold mb-2 mt-1.5">Generate Questions with AI</h2>
-            <div className="space-y-2">
-              <label className="label cursor-pointer gap-2">
-                <span className="label-text  text-base-1000 text-sm">
-                  Use Existing Quiz Topic and Details
-                </span>
-                <input
-                  type="checkbox"
-                  name="useExistingTopic"
-                  className="toggle toggle-primary"
-                  checked={aiFormData.useExistingTopic}
-                  onChange={(e) => {
-                    handleAiFormChange(e);
-                    if (e.target.checked) { 
-                      setAiFormData(prev => ({ ...prev, description: formData.description }));
-                    } else {
-                      setAiFormData(prev => ({ ...prev, description: '' }));
-                    }
-                  }}
-                />
-              </label>
-              {!aiFormData.useExistingTopic && (
-                <div className='relative'>
-                  <textarea
-                    name="description"
-                    ref={aiTextareaRef}
-                    value={aiFormData.description}
-                    onChange={handleAiFormChange}
-                    placeholder="Enter new topic or description (max 5000 chars)"
-                    className="textarea textarea-bordered border-neutral text-xs w-full h-24 pe-[3.1rem] max-w-xs mb-1"
-                    maxLength="5000"
-                  ></textarea>
-                  <div className="absolute right-1.5 bottom-4">
-                    <Mic micActive={listening} handleMic={handleMic} className="h-[30px] w-[30px]" micClassName="text-[1rem]" />
-                  </div>
-                </div>
-              )}
-              <div className="type">
-                <p className='mb-1  text-base-1000 text-xs'>Type</p>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    className="btn btn-sm"
-                    type="checkbox"
-                    name="single_correct"
-                    aria-label="Single Correct"
-                    checked={aiFormData.type.includes('single_correct')}
-                    onChange={handleAiFormChange}
-                  />
-                  <input
-                    className="btn btn-sm"
-                    type="checkbox"
-                    name="multi_correct"
-                    aria-label="Multi Correct"
-                    checked={aiFormData.type.includes('multi_correct')}
-                    onChange={handleAiFormChange}
-                  />
-                  <input
-                    className="btn btn-sm"
-                    type="checkbox"
-                    name="subjective"
-                    aria-label="Subjective"
-                    checked={aiFormData.type.includes('subjective')}
-                    onChange={handleAiFormChange}
-                  />
-                </div>
-              </div>
-              <div className="level mb-2">
-                <p className="mb-1  text-base-1000 text-xs">Level</p>
-                <div className="join">
-                  <input
-                    className="join-item btn btn-sm"
-                    type="radio"
-                    name="level"
-                    value="Easy"
-                    aria-label="Easy"
-                    checked={aiFormData.level === 'Easy'}
-                    onChange={handleAiFormChange}
-                  />
-                  <input
-                    className="join-item btn btn-sm"
-                    type="radio"
-                    name="level"
-                    value="Medium"
-                    aria-label="Medium"
-                    checked={aiFormData.level === 'Medium'}
-                    onChange={handleAiFormChange}
-                  />
-                  <input
-                    className="join-item btn btn-sm"
-                    type="radio"
-                    name="level"
-                    value="Hard"
-                    aria-label="Hard"
-                    checked={aiFormData.level === 'Hard'}
-                    onChange={handleAiFormChange}
-                  />
-                </div>
-              </div>
-              <label className="input input-sm input-bordered border-neutral flex items-center gap-1 text-xs w-full max-w-xs mt-1">
-                Language
-                <select
-                  className="grow select select-neutral select-bordered border-neutral border-r-0 rounded-none  text-base-1000 text-xs select-sm ms-1"
-                  name="language"
-                  value={aiFormData.language}
-                  onChange={handleAiFormChange}
-                >
-                  <option value="English">English</option>
-                  <option value="Mandarin">Mandarin</option>
-                  <option value="Spanish">Spanish</option>
-                  <option value="Hindi">Hindi</option>
-                  <option value="French">French</option>
-                  <option value="Arabic">Arabic</option>
-                  <option value="Bengali">Bengali</option>
-                  <option value="Portuguese">Portuguese</option>
-                  <option value="Russian">Russian</option>
-                  <option value="Japanese">Japanese</option>
-                  <option value="Punjabi">Punjabi</option>
-                  <option value="German">German</option>
-                  <option value="Javanese">Javanese</option>
-                  <option value="Korean">Korean</option>
-                  <option value="Telugu">Telugu</option>
-                </select>
-              </label>
-              <label className="input input-sm input-bordered border-neutral flex items-center gap-1 text-xs w-full max-w-xs mt-1">
-                Questions
-                <input
-                  type="number"
-                  name="total_questions"
-                  className="grow text-xs input-sm"
-                  placeholder="Default 10"
-                  title='Number of questions must be between 1 and 30.'
-                  value={aiFormData.total_questions}
-                  onChange={handleAiFormChange}
-                />
-              </label>
-            </div>
-            <div className='w-full flex justify-center mt-4'>
-            <button
-              onClick={handleGenerateQuestions}
-              className="aiGenerateButton-btn"
-              disabled={addQuestionsLoading}
-            >
-            <svg
-        height="24"
-        width="24"
-        fill="#FFFFFF"
-        viewBox="0 0 24 24"
-        data-name="Layer 1"
-        id="Layer_1"
-        className={`aiGenerateButton-sparkle ${addQuestionsLoading ? 'loadingAi' : ''}`}
-      >
-        <path d="M10,21.236,6.755,14.745.264,11.5,6.755,8.255,10,1.764l3.245,6.491L19.736,11.5l-6.491,3.245ZM18,21l1.5,3L21,21l3-1.5L21,18l-1.5-3L18,18l-3,1.5ZM19.333,4.667,20.5,7l1.167-2.333L24,3.5,21.667,2.333,20.5,0,19.333,2.333,17,3.5Z"></path>
-      </svg>
-       <span className="aiGenerateButton-text">
-       {addQuestionsLoading ? ('Generating...'
-              ) : (
-                'Generate'
-              )}
-       </span>
-            </button>
-            </div>
-          </div>
+    <main className="max-w-4xl mx-auto px-4 py-8 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Link href="/dashboard" className="btn btn-ghost btn-sm btn-circle" aria-label="Back">
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <h1 className="text-2xl font-bold">Edit Quiz</h1>
         </div>
-      )}
-      
-      {formData._id && (
-        <div className="px-1 py-3 w-full flex justify-center">
-          <form
-            className="mt-1 px-2 flex flex-col justify-center items-start w-full gap-y-3 mb-10 max-w-sm"
-            onSubmit={handleSubmit}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setAiOpen(true)}
+            className="btn btn-secondary btn-sm gap-1.5"
           >
-            <h1 className="font-bold text-primary text-xl px-2">Edit Quiz</h1>
-            <div className="w-full">
-              <label className="input input-bordered border-neutral flex items-center gap-2 text-sm w-full max-w-sm mt-1">
-                Title
-                <input
-                  type="text"
-                  placeholder="Title (Optional)"
-                  name="title"
-                  className="text-sm w-full "
-                  maxLength="250"
-                  value={formData.title}
-                  onChange={handleChange}
-                />
+            <Sparkles className="h-4 w-4" /> Add with AI
+          </button>
+          <button type="button" onClick={addBlankQuestion} className="btn btn-outline btn-sm gap-1.5">
+            <Plus className="h-4 w-4" /> Add Manual
+          </button>
+          <Link href={`/dashboard/quiz/${quizid}/view`} className="btn btn-ghost btn-sm">
+            Preview
+          </Link>
+        </div>
+      </div>
+
+      <form onSubmit={handleSave} className="space-y-6">
+        <section className="card bg-base-100 border border-base-300 rounded-2xl p-6 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="form-control md:col-span-2">
+              <label className="label py-1">
+                <span className="label-text font-medium">Title</span>
               </label>
-              {titleErrMsg && (
-                <p className="text-error text-sm text-end mt-1">{titleErrMsg}</p>
-              )}
+              <input
+                type="text"
+                value={quiz.title || ''}
+                onChange={(e) => setQuiz((p) => ({ ...p, title: e.target.value }))}
+                className="input input-bordered w-full"
+                required
+              />
+            </div>
+            <div className="form-control md:col-span-2">
+              <label className="label py-1">
+                <span className="label-text font-medium">Description</span>
+              </label>
+              <textarea
+                rows={3}
+                value={quiz.description || ''}
+                onChange={(e) => setQuiz((p) => ({ ...p, description: e.target.value }))}
+                className="textarea textarea-bordered w-full"
+                required
+              />
             </div>
 
-            <div className="level">
-              <p className="mb-1.5  text-base-1000 text-sm">Level</p>
-              <div className="join">
-                <input
-                  className="join-item btn"
-                  type="radio"
-                  name="level"
-                  value="Easy"
-                  aria-label="Easy"
-                  checked={formData.level === 'Easy'}
-                  onChange={handleChange}
-                />
-                <input
-                  className="join-item btn"
-                  type="radio"
-                  name="level"
-                  value="Medium"
-                  aria-label="Medium"
-                  checked={formData.level === 'Medium'}
-                  onChange={handleChange}
-                />
-                <input
-                  className="join-item btn"
-                  type="radio"
-                  name="level"
-                  value="Hard"
-                  aria-label="Hard"
-                  checked={formData.level === 'Hard'}
-                  onChange={handleChange}
-                />
-              </div>
-            </div>
-
-            <label className="input input-bordered border-neutral flex items-center gap-2 pe-0 text-sm w-full max-w-sm mt-2">
-              Visibility
+            <div className="form-control">
+              <label className="label py-1">
+                <span className="label-text font-medium">Visibility</span>
+              </label>
               <select
-                className="grow select select-neutral select-bordered border-neutral border-r-0 rounded-bl-none rounded-tl-none  text-base-1000"
-                name="visibility"
-                value={formData.visibility}
-                onChange={handleChange}
+                value={quiz.visibility}
+                onChange={(e) => setQuiz((p) => ({ ...p, visibility: e.target.value }))}
+                className="select select-bordered w-full"
               >
                 <option value="public">Public</option>
                 <option value="private">Private</option>
               </select>
-            </label>
+            </div>
 
-            <label className="input input-bordered border-neutral flex items-center gap-2 w-full max-w-sm text-sm mt-2">
-              Passing
+            <div className="form-control">
+              <label className="label py-1">
+                <span className="label-text font-medium">Theme</span>
+              </label>
+              <select
+                value={quiz.theme || 'quizai'}
+                onChange={(e) => setQuiz((p) => ({ ...p, theme: e.target.value }))}
+                className="select select-bordered w-full capitalize"
+              >
+                {THEMES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-control">
+              <label className="label py-1">
+                <span className="label-text font-medium">Duration (seconds, optional)</span>
+              </label>
               <input
                 type="number"
-                name="passing_score"
-                className="text-sm w-full "
-                placeholder="% (Optional)"
-                value={formData.passing_score}
-                onChange={handleChange}
+                min={30}
+                max={36000}
+                value={quiz.duration}
+                onChange={(e) => setQuiz((p) => ({ ...p, duration: e.target.value }))}
+                placeholder="No time limit"
+                className="input input-bordered w-full"
               />
-            </label>
+            </div>
 
-            <label className="label cursor-pointer gap-6">
-              <span className="label-text  text-base-1000">
-                Shuffle Questions
-              </span>
+            <div className="form-control">
+              <label className="label py-1">
+                <span className="label-text font-medium">Passing Score % (optional)</span>
+              </label>
               <input
-                type="checkbox"
-                name="shuffle_question"
-                className="toggle toggle-primary"
-                checked={formData.shuffle_question}
-                onChange={handleChange}
+                type="number"
+                min={0}
+                max={100}
+                value={quiz.passing_score}
+                onChange={(e) => setQuiz((p) => ({ ...p, passing_score: e.target.value }))}
+                placeholder="60"
+                className="input input-bordered w-full"
               />
-            </label>
+            </div>
+          </div>
+        </section>
 
-            <label className="label cursor-pointer gap-6">
-              <span className="label-text  text-base-1000">
-                Shuffle Options
-              </span>
-              <input
-                type="checkbox"
-                name="shuffle_option"
-                className="toggle toggle-primary"
-                checked={formData.shuffle_option}
-                onChange={handleChange}
-              />
-            </label>
-
-            <label
-              className="w-full flex flex-nowrap flex-row justify-between mt-4"
-              onClick={handleShowCustomSettings}
+        <section className="space-y-4">
+          {quiz.questions.map((q, qIdx) => (
+            <article
+              key={q._id || qIdx}
+              className="card bg-base-100 border border-base-300 rounded-2xl p-5 space-y-3"
             >
-              <span className="text-primary text-sm select-none underline">More Settings</span>
-              <IoMdSettings
-                className={`text-primary text-2xl transition-transform duration-200 ${
-                  isRotated ? 'rotate-90 mb-1.5' : ''
-                }`}
-              />
-            </label>
-
-            {showCustomSettings && (
-              <>
-                <label className="input input-bordered border-neutral flex items-center gap-2 text-sm w-full max-w-sm mt-1">
-                  Duration
-                  <input
-                    type="number"
-                    name="duration"
-                    className="grow text-sm "
-                    placeholder="Leave empty for unlimited"
-                    value={formData.duration}
-                    onChange={handleChange}
-                  />
-                  (in s)
-                </label>
-
-                <label className="input input-bordered border-neutral flex items-center gap-2 pe-0 text-sm w-full max-w-sm mt-1">
-                  Language
-                  <select
-                    className="grow select select-neutral select-bordered border-neutral border-r-0 rounded-bl-none rounded-tl-none  text-base-1000"
-                    name="language"
-                    value={formData.language}
-                    onChange={handleChange}
-                  >
-                    <option value="English">English</option>
-                    <option value="Mandarin">Mandarin</option>
-                    <option value="Spanish">Spanish</option>
-                    <option value="Hindi">Hindi</option>
-                    <option value="French">French</option>
-                    <option value="Arabic">Arabic</option>
-                    <option value="Bengali">Bengali</option>
-                    <option value="Portuguese">Portuguese</option>
-                    <option value="Russian">Russian</option>
-                    <option value="Japanese">Japanese</option>
-                    <option value="Punjabi">Punjabi</option>
-                    <option value="German">German</option>
-                    <option value="Javanese">Javanese</option>
-                    <option value="Korean">Korean</option>
-                    <option value="Telugu">Telugu</option>
-                  </select>
-                </label>
-
-                <div className="theme w-full">
-                  <p className="mb-1.5  text-base-1000 text-sm">
-                    Choose theme
-                  </p>
-                  <div className="flex flex-row gap-x-4 flex-nowrap overflow-x-scroll w-full rounded-md py-3 px-4 bg-base-200">
-                    {themes.map((theme, index) => (
-                      <label
-                        className="flex flex-col justify-center items-center gap-y-3"
-                        key={index}
-                      >
-                        <div className="rounded" data-theme={theme}>
-                          <div className="                         flex justify-between items-center w-auto h-10 px-1.5 gap-x-4">
-                            <p className="text-sm">{theme}</p>
-                            <div className="flex justify-evenly gap-1">
-                              <div className="h-8 w-2 bg-primary rounded-md"></div>
-                              <div className="h-8 w-2 bg-secondary rounded-md"></div>
-                              <div className="h-8 w-2 bg-accent rounded-md"></div>
-                              <div className="h-8 w-2 bg-neutral rounded-md"></div>
-                            </div>
-                          </div>
-                        </div>
-                        <input
-                          type="radio"
-                          value={theme}
-                          name="theme"
-                          className="radio radio-sm"
-                          onChange={handleChange}
-                          checked={formData.theme === theme}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </>
-            )}
-            <div className="py-3 bg-base-200 rounded-md px-3">
-              <div className="flex flex-row items-center gap-x-2">
-                <h2 className="mt-1 mb-2 font-bold text-primary text-xl">Questions</h2>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-sm text-primary">
+                  Question {qIdx + 1} ({q.question_type.replace('_', ' ')})
+                </span>
                 <button
                   type="button"
-                  onClick={() => setAiModalVisible(true)}
-                  className="btn btn-primary btn-sm rounded-full px-3 flex flex-row items-center gap-x-2"
+                  onClick={() => removeQuestion(qIdx)}
+                  aria-label={`Remove question ${qIdx + 1}`}
+                  className="btn btn-ghost btn-xs text-error"
                 >
-                  <BsStars className='text-blue-600' /> Add Questions with AI
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </div>
 
-              {formData.questions && formData.questions.map((question, index) => (
-  <div key={question._id} className=" mb-5 mt-3 relative flex flex-row justify-between gap-x-2 w-full max-w-sm">
-  <div className="collapse collapse-arrow border border-base-500 rounded-md">
-    <input type="checkbox" className="peer" />
-    <div className="collapse-title flex flex-row items-center justify-between w-full">
-      <h3 className="font-bold text-primary text-ellipsis overflow-hidden">{question?.question_text || 'Question ' + (index+1)}</h3>
-    </div>
-    <div className="collapse-content">
-      <input
-        className="input input-bordered border-neutral text-sm w-full max-w-sm mb-2 mt-1 "
-        type="text"
-        placeholder="Enter Question"
-        value={question.question_text}
-        onChange={(e) => handleQuestionChange(e, question._id)}
-      />
-
-      <label className="input input-bordered border-neutral flex items-center gap-2 pe-0 text-sm w-full max-w-sm my-1">
-        Question Type
-        <select
-          className="grow select select-neutral select-bordered border-neutral border-r-0 rounded-bl-none rounded-tl-none  text-base-1000"
-          name="question_type"
-          value={question.question_type}
-          onChange={(e) => {
-            const newTypeValue = e.target.value;
-            setFormData((prev) => ({
-              ...prev,
-              questions: prev.questions.map((q) => {
-                if (q._id === question._id) {
-                  if (newTypeValue === 'subjective' && (q.question_type === 'single_correct' || q.question_type === 'multi_correct')) {
-                    return {
-                      ...q,
-                      question_type: newTypeValue,
-                      correct_answers: [''],
-                      options: []
-                    };
-                  } else if ((newTypeValue === 'single_correct' || newTypeValue === 'multi_correct') && q.question_type === 'subjective') {
-                    return {
-                      ...q,
-                      question_type: newTypeValue,
-                      correct_answers: [],
-                      options: [
-                        { _id: Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15), id: 1, text: '' },
-                        { _id: Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15), id: 2, text: '' }
-                      ]
-                    };
-                  } else if (newTypeValue === 'single_correct' && q.question_type === 'multi_correct') {
-                    return {
-                      ...q,
-                      question_type: newTypeValue,
-                      correct_answers: q.correct_answers.length > 0 ? [q.correct_answers[0]] : [],
-                    };
-                  } else {
-                    return {
-                      ...q,
-                      question_type: newTypeValue,
-                    };
-                  }
-                }
-                return q;
-              }),
-            }));
-          }}
-        >
-          <option value="single_correct">Single Correct</option>
-          <option value="multi_correct">Multi Correct</option>
-          <option value="subjective">Subjective</option>
-        </select>
-      </label>
-
-      {question.question_type !== 'subjective' ? (
-        <div className="mt-1">
-          {question.options.map((option, ind) => (
-            <div key={option._id} className="mb-1 flex flex-row items-center gap-x-2">
               <input
-                className="input input-bordered border-neutral text-sm w-full max-w-sm "
                 type="text"
-                placeholder={`Option ${ind + 1}`}
-                value={option.text}
-                onChange={(e) => handleOptionChange(e, question._id, option._id)}
+                value={q.question_text}
+                onChange={(e) => updateQuestion(qIdx, { question_text: e.target.value })}
+                className="input input-bordered w-full"
+                required
               />
-              <label className="label cursor-pointer gap-6">
-                <span className="label-text  text-base-1000">
-                  Correct
-                </span>
-                <input
-                  type="checkbox"
-                  name="correct_answer"
-                  className="toggle toggle-primary"
-                  checked={question.correct_answers.includes(option.id)}
-                  onChange={(e) =>
-                    handleCorrectAnswerChange(question._id, option._id, e.target.checked)
-                  }
+
+              {q.question_type === 'subjective' ? (
+                <textarea
+                  rows={3}
+                  value={q.correct_answers?.[0] ?? ''}
+                  onChange={(e) => updateQuestion(qIdx, { correct_answers: [e.target.value] })}
+                  placeholder="Model answer"
+                  className="textarea textarea-bordered w-full"
                 />
-              </label>
-              <AiOutlineMinusCircle
-                className="text-6xl text-error cursor-pointer"
-                onClick={() => handleRemoveOption(question._id, option._id)}
+              ) : (
+                <div className="space-y-2">
+                  {(q.options || []).map((opt) => {
+                    const isCorrect = (q.correct_answers || []).map(Number).includes(opt.id);
+                    return (
+                      <div key={opt.id} className="flex items-center gap-2">
+                        <input
+                          type={q.question_type === 'single_correct' ? 'radio' : 'checkbox'}
+                          name={`edit-q-${qIdx}`}
+                          checked={isCorrect}
+                          onChange={() => toggleCorrectOption(qIdx, opt.id)}
+                          aria-label={`Mark option ${opt.id} correct`}
+                          className={
+                            q.question_type === 'single_correct'
+                              ? 'radio radio-success radio-sm'
+                              : 'checkbox checkbox-success checkbox-sm'
+                          }
+                        />
+                        <input
+                          type="text"
+                          value={opt.text}
+                          onChange={(e) => updateOptionText(qIdx, opt.id, e.target.value)}
+                          className="input input-bordered input-sm flex-1"
+                          required
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <input
+                type="text"
+                value={q.reason || ''}
+                onChange={(e) => updateQuestion(qIdx, { reason: e.target.value })}
+                placeholder="Explanation / reason (optional)"
+                className="input input-bordered input-sm w-full"
               />
-            </div>
+            </article>
           ))}
-          <button
-            type="button"
-            onClick={() => handleAddOption(question._id)}
-            className="btn btn-success btn-sm rounded-full text-white px-3 flex flex-row items-center gap-x-2 mb-2"
-          >
-            <AiOutlinePlusCircle /> Add Option
+        </section>
+
+        <div className="flex justify-end">
+          <button type="submit" disabled={saving} className="btn btn-primary gap-2">
+            <Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save Quiz'}
           </button>
         </div>
-      ) : (
-        
-         <label>
-        <span className="text-sm font-bold">Correct answer</span>
-        <textarea
-          className="textarea textarea-bordered border-neutral text-sm w-full h-32 max-w-sm mb-1 mt-1 pe-[3.1rem] "
-          placeholder="Describe the correct answer"
-          value={question.correct_answers[0]}
-          onChange={(e) =>
-            setFormData(prev => ({
-              ...prev,
-              questions: prev.questions.map(q =>
-                q._id === question._id ? { ...q, correct_answers: [e.target.value] } : q
-              )
-            }))
-          }
-        ></textarea>
-      </label>
-        
-      )}
-    { question.question_type !== 'subjective' &&
-      <label>
-        <span className="text-sm font-bold">Reason for correct answer</span>
-        <textarea
-          className="textarea textarea-bordered border-neutral text-sm w-full h-32 max-w-sm mb-1 mt-1 pe-[3.1rem] "
-          placeholder="Reason (Optional)"
-          value={question.reason}
-          onChange={(e) => handleReasonChange(e, question._id)}
-        ></textarea>
-      </label>
-    }
-    </div>
-  </div>
-  <div className="pt-4">
-      <AiOutlineMinusCircle
-        onClick={() => handleRemoveQuestion(question._id)}
-        className="text-3xl text-error cursor-pointer"
-      />
-    </div>
-  </div>
-))}
-              
-              <button
-                type="button"
-                onClick={handleAddQuestion}
-                className="btn btn-success btn-sm rounded-full text-white px-3 flex flex-row items-center gap-x-2 mb-2"
-              >
-                <AiOutlinePlusCircle /> Add Question
-              </button>
-            </div>
+      </form>
 
-            <div className="mx-auto mt-4">
-              <button
-                type="submit"
-                className="btn btn-primary disabled: text-base-1000 disabled:bg-primary"
-                disabled={loading}
-              >
-                {loading ? (
-                  <>
-                    {' '}
-                    <RiLoader2Fill className="animate-spin" /> Saving{' '}
-                  </>
-                ) : (
-                  'Save Changes'
-                )}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-      
-      {dataStatus === 0 ? (
-        <div
-          role="alert"
-          className="alert alert-info mx-auto w-3/4 max-w-sm absolute top-1/2 -translate-x-1/2 -translate-y-1/2 left-1/2"
-        >
-          <RiLoader2Fill className="animate-spin text-sm" />
-          <span className="text-sm">{dataMsg}</span>
-        </div>
-      ) : dataStatus === -1 ? (
-        <div className=" mx-auto w-3/4 absolute top-1/2 -translate-x-1/2 -translate-y-1/2 left-1/2 text-center">
-          <div role="alert" className="alert alert-error w-full max-w-sm">
-            <MdErrorOutline className='text-xl' />
-            <span className="text-sm">{dataMsg}</span>
+      <Modal open={aiOpen} onClose={() => setAiOpen(false)} title="Add Questions with AI">
+        <form onSubmit={handleGenerateMore} className="space-y-4">
+          <div className="form-control">
+            <label className="label py-1">
+              <span className="label-text text-sm font-medium">Focus Topic</span>
+            </label>
+            <textarea
+              rows={3}
+              value={aiConfig.description}
+              onChange={(e) => setAiConfig((p) => ({ ...p, description: e.target.value }))}
+              className="textarea textarea-bordered w-full"
+              required
+            />
           </div>
-          <br />
-          <br />
-          <Link href="/" className="underline underline-offset-3 text-info">
-            Go to home
-          </Link>
-        </div>
-      ) : (
-        ''
-      )}
-    </>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="form-control">
+              <label className="label py-1">
+                <span className="label-text text-sm font-medium">Count (1–15)</span>
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={15}
+                value={aiConfig.total_questions}
+                onChange={(e) =>
+                  setAiConfig((p) => ({ ...p, total_questions: Number(e.target.value) }))
+                }
+                className="input input-bordered input-sm w-full"
+              />
+            </div>
+            <div className="form-control">
+              <label className="label py-1">
+                <span className="label-text text-sm font-medium">Difficulty</span>
+              </label>
+              <select
+                value={aiConfig.level}
+                onChange={(e) => setAiConfig((p) => ({ ...p, level: e.target.value }))}
+                className="select select-bordered select-sm w-full"
+              >
+                <option value="Easy">Easy</option>
+                <option value="Medium">Medium</option>
+                <option value="Hard">Hard</option>
+              </select>
+            </div>
+          </div>
+          <div className="modal-action">
+            <button type="button" onClick={() => setAiOpen(false)} className="btn btn-ghost btn-sm">
+              Cancel
+            </button>
+            <button type="submit" disabled={aiGenerating} className="btn btn-secondary btn-sm gap-1">
+              <Sparkles className="h-4 w-4" />
+              {aiGenerating ? 'Generating...' : 'Generate'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </main>
   );
 }

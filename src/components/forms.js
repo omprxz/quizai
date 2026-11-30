@@ -1,116 +1,156 @@
-'use client'
-import {useState, useEffect} from 'react';
-import showToast from '@/components/showToast'
-import axios from 'axios'
-import { useRouter, usePathname } from 'next/navigation'
+'use client';
 
-export function Feedback({setFbOpen = false}){
-  const router = useRouter()
-  const pathname = usePathname()
-  const feedbackCategories = [
-    "User Experience",
-    "Quiz Accuracy",
-    "Result Evaluation",
-    "AI Performance",
-    "Design",
-    "Feature Requests",
-    "Others"
+import { useState, useId } from 'react';
+import { useSession } from 'next-auth/react';
+import showToast from '@/components/showToast';
+
+const FEEDBACK_CATEGORIES = [
+  'User Experience',
+  'Quiz Accuracy',
+  'Result Evaluation',
+  'AI Performance',
+  'Design',
+  'Feature Requests',
+  'Others',
 ];
+
+export function Feedback({ setFbOpen = null }) {
+  const { status } = useSession();
+  const isLoggedIn = status === 'authenticated';
+  const catId = useId();
+  const msgId = useId();
+
   const [feedbackData, setFeedbackData] = useState({
     name: '',
     email: '',
-    category: feedbackCategories[0],
-    message: ''
-  })
-  const [sending, setSending] = useState(false)
-  const [loggedIn, setLoggedIn] = useState(true)
-  useEffect(() => {
-    if(localStorage.getItem('authToken')){
-      setLoggedIn(true)
-    }else{
-      setLoggedIn(false)
-    }
-  }, [router, pathname])
+    category: FEEDBACK_CATEGORIES[0],
+    message: '',
+  });
+  const [sending, setSending] = useState(false);
 
   const handleChange = (e) => {
-    const {name, value} = e.target
-    setFeedbackData((prev) => ({...prev, [name]: value}))
-  }
-  
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    if(!loggedIn){
-      if(!feedbackData.name){
-        showToast.warning('Provide your name.')
-        return
+    const { name, value } = e.target;
+    setFeedbackData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!isLoggedIn && (!feedbackData.name.trim() || !feedbackData.email.trim())) {
+      showToast.warning('Please provide your name and email.');
+      return;
+    }
+    if (feedbackData.message.trim().length < 3) {
+      showToast.warning('Message must be at least 3 characters.');
+      return;
+    }
+
+    setSending(true);
+    try {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(feedbackData),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'Unable to submit feedback');
+        return;
       }
-      if(!feedbackData.email){
-        showToast.warning('Provide your email.')
-        return
-      }
-    }
-    if(!feedbackData.category){
-      showToast.warning('Category can\'t be empty.')
-      return
-    }
-    if(!feedbackData.message){
-      showToast.warning('Message can\'t be empty.')
-      return
-    }
-    setSending(true)
-    axios.post('/api/feedback', {...feedbackData}).then((res) => {
-      showshowToast.success(res?.data?.message || 'Feedback saved')
+      showToast.success(data.message || 'Feedback saved!');
       setFeedbackData({
-    name: '',
-    email: '',
-    category: feedbackCategories[0],
-    message: ''
-  })
-      }).catch((e) => {
-        showshowToast.error(e?.response?.data?.message || e?.message || e || 'Something went wrong')
-        console.log('Feedback save error:',e)
-        }).finally(() => {
-          setSending(false)
-          if(setFbOpen){
-          setFbOpen(false)
-          }
-          })
-  }
-  
-  return(
-    <>
-    
-      <form className='backdrop-blur-md bg-base-100 w-full max-w-sm flex flex-col justify-center px-4 py-4 rounded-md gap-y-3' onSubmit={handleSubmit}>
-      <h1 className='text-xl font-bold my-2 text-center'>Feedback</h1>
-       { !loggedIn && ( <> <input type="text" className='input input-bordered' name='name' placeholder='Name' value={feedbackData.name} onChange={handleChange} />
-        <input type="email" className='input input-bordered' name='email' placeholder='Email' value={feedbackData.email} onChange={handleChange} /> </> ) }
-         <label className="input input-bordered border-neutral flex items-center gap-2 pe-0 text-sm w-full max-w-sm">
-              Category
-              <select
-                className="grow select select-neutral select-bordered border-neutral border-r-0 rounded-bl-none rounded-tl-none text-base-1000"
-                name='category'
-                value={feedbackData.category}
-                onChange={handleChange}
-              >
-                {
-                  feedbackCategories.map(category => (
-                    <option key={category} value={category}>{category}</option>
-                    ))}
-              </select>
-            </label>
-          <textarea name="message" className='textarea textarea-bordered' rows="3" placeholder='Message' value={feedbackData.message} onChange={handleChange}></textarea>
-          <div className='flex gap-x-3 justify-center items-center mt-2'>
-            { setFbOpen && <button className='btn btn-error rounded-md px-6' type='reset' onClick={() => setFbOpen(false)} >Close</button> }
-            <button className='btn btn-primary rounded-md px-6 disabled:bg-primary disabled:text-primary-content' type='submit' disabled={sending}>
-            {
-              sending ? (
-                <span className="loading loading-bars loading-xs"></span>
-                ) : 'Send'
-            }
-            </button>
-          </div>
-      </form>
-    
-    </>
-    )
+        name: '',
+        email: '',
+        category: FEEDBACK_CATEGORIES[0],
+        message: '',
+      });
+      if (setFbOpen) setFbOpen(false);
+    } catch {
+      showToast.error('Network error submitting feedback');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="card bg-base-100 border border-base-300 shadow-lg w-full max-w-md mx-auto p-6 space-y-4 rounded-2xl"
+    >
+      <div className="space-y-1 text-center">
+        <h1 className="text-2xl font-bold">Send Feedback</h1>
+        <p className="text-sm text-base-content/70">Help us improve QuizAI</p>
+      </div>
+
+      {!isLoggedIn && (
+        <div className="space-y-3">
+          <input
+            type="text"
+            name="name"
+            placeholder="Your name"
+            aria-label="Your name"
+            value={feedbackData.name}
+            onChange={handleChange}
+            className="input input-bordered w-full"
+            required
+          />
+          <input
+            type="email"
+            name="email"
+            placeholder="Your email"
+            aria-label="Your email"
+            value={feedbackData.email}
+            onChange={handleChange}
+            className="input input-bordered w-full"
+            required
+          />
+        </div>
+      )}
+
+      <div className="form-control">
+        <label htmlFor={catId} className="label py-1">
+          <span className="label-text font-medium">Category</span>
+        </label>
+        <select
+          id={catId}
+          name="category"
+          value={feedbackData.category}
+          onChange={handleChange}
+          className="select select-bordered w-full"
+        >
+          {FEEDBACK_CATEGORIES.map((category) => (
+            <option key={category} value={category}>
+              {category}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="form-control">
+        <label htmlFor={msgId} className="label py-1">
+          <span className="label-text font-medium">Message</span>
+        </label>
+        <textarea
+          id={msgId}
+          name="message"
+          rows={4}
+          placeholder="Tell us what worked well or what we can improve..."
+          value={feedbackData.message}
+          onChange={handleChange}
+          className="textarea textarea-bordered w-full"
+          required
+        />
+      </div>
+
+      <div className="flex gap-3 justify-end">
+        {setFbOpen && (
+          <button type="button" onClick={() => setFbOpen(false)} className="btn btn-ghost">
+            Close
+          </button>
+        )}
+        <button type="submit" disabled={sending} className="btn btn-primary">
+          {sending ? 'Sending...' : 'Submit Feedback'}
+        </button>
+      </div>
+    </form>
+  );
 }

@@ -1,29 +1,38 @@
-import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
+import connectDb from '@/lib/db';
 import Quiz from '@/models/quiz';
+import { requireSessionUser } from '@/lib/authSession';
+import { apiError, apiSuccess, handleApiError } from '@/lib/errors';
+import logger from '@/lib/logger';
 
 export async function GET(req) {
-  const { searchParams } = new URL(req.url);
-  const quizId = searchParams.get('quizId');
-
-  if (!quizId) {
-    return NextResponse.json({ message: 'Quiz ID is required' }, { status: 400 });
-  }
-
   try {
-    const quiz = await Quiz.findById(quizId).select('questions');
-    
-    if (!quiz) {
-      return NextResponse.json({ message: 'Quiz not found' }, { status: 404 });
+    const sessionUser = await requireSessionUser();
+    await connectDb();
+
+    const { searchParams } = new URL(req.url);
+    const quizId = searchParams.get('quizId');
+
+    if (!quizId || !mongoose.isValidObjectId(quizId)) {
+      return apiError('Valid Quiz ID is required', { status: 400, code: 'INVALID_ID' });
     }
 
-    const questions = quiz.questions.map(question => ({
-      _id: question._id,
-      correct_answers: question.correct_answers,
+    const quiz = await Quiz.findById(quizId).select('userid questions').lean();
+    if (!quiz) {
+      return apiError('Quiz not found', { status: 404, code: 'NOT_FOUND' });
+    }
+
+    if (String(quiz.userid) !== sessionUser.id) {
+      return apiError('Forbidden', { status: 403, code: 'FORBIDDEN' });
+    }
+
+    const questions = (quiz.questions || []).map((q) => ({
+      _id: q._id,
+      correct_answers: q.correct_answers,
     }));
 
-    return NextResponse.json({ questions }, { status: 200 });
+    return apiSuccess({ questions });
   } catch (error) {
-    console.error('Error fetching updated answers:', error);
-    return NextResponse.json({ message: 'An error occurred while fetching updated answers' }, { status: 500 });
+    return handleApiError(error, logger);
   }
 }

@@ -1,81 +1,147 @@
-'use client'
-import React from 'react';
-import { FaBook, FaUserAlt, FaRegQuestionCircle } from 'react-icons/fa';
 import Link from 'next/link';
+import {
+  Sparkles,
+  Brain,
+  Radio,
+  Layers,
+  BarChart3,
+  CheckCircle2,
+  ArrowRight,
+  Trophy,
+} from 'lucide-react';
+import QuickRoomJoin from '@/components/QuickRoomJoin';
 
-const HomePage = () => {
+const FEATURES = [
+  {
+    icon: Sparkles,
+    title: 'Multi-Provider AI Quiz Studio',
+    desc: 'Turn prompts, PDFs, or lecture screenshots into verified single-choice, multi-select, and rubric-graded questions.',
+  },
+  {
+    icon: Brain,
+    title: 'AI Study Coach',
+    desc: 'Pinpoints your weak topics after every attempt, explains mistakes clearly, and generates a one-click revision quiz.',
+  },
+  {
+    icon: Radio,
+    title: 'Live Quiz Rooms',
+    desc: 'Host Kahoot-style live games with room codes and QR invites. Players join with a nickname — no account needed.',
+  },
+  {
+    icon: Layers,
+    title: 'Spaced-Repetition Flashcards',
+    desc: 'Missed questions automatically turn into SM-2 flashcards with daily due reviews, XP, streaks, and badges.',
+  },
+  {
+    icon: CheckCircle2,
+    title: 'AI Subjective Grading',
+    desc: 'Written answers receive 0–10 rubric scores, strengths, missing points, and teacher score overrides.',
+  },
+  {
+    icon: BarChart3,
+    title: 'Creator Analytics & Export',
+    desc: 'Track pass rates, hardest questions, and score distributions. Share via QR/embed or export CSV & PDF.',
+  },
+];
+
+export default function HomePage() {
   return (
-    <div className="min-h-screen bg-gradient-to-r from-blue-900 via-purple-900 to-pink-900">
-      <header className="backdrop-blur-lg bg-black/30 shadow-lg fixed w-full z-50">
-        <div className="container mx-auto p-5 flex justify-between items-center">
-          <Link href='/' className="text-2xl font-bold text-white">QuizAI</Link>
-          <nav className="space-x-5 text-gray-400">
-            <Link href="#features" className="hover:text-white">Features</Link>
-            <Link href="#about" className="hover:text-white">About</Link>
-            <Link href="#contact" className="hover:text-white">Contact</Link>
+    <div className="min-h-screen bg-base-200 text-base-content">
+      <header className="sticky top-0 z-40 bg-base-100/90 backdrop-blur border-b border-base-300">
+        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2 font-display font-bold text-xl">
+            <span className="p-1.5 rounded-xl bg-primary text-primary-content">
+              <Sparkles className="h-5 w-5" />
+            </span>
+            <span>QuizAI</span>
+          </Link>
+
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-base-content/80">
+            <a href="#features" className="hover:text-primary">Features</a>
+            <Link href="/leaderboard" className="hover:text-primary inline-flex items-center gap-1">
+              <Trophy className="h-4 w-4" /> Leaderboard
+            </Link>
+            <Link href="/room" className="hover:text-primary inline-flex items-center gap-1">
+              <Radio className="h-4 w-4" /> Live Room
+            </Link>
           </nav>
+
+          <div className="flex items-center gap-2">
+            <Link href="/login" className="btn btn-ghost btn-sm">Sign in</Link>
+            <Link href="/register" className="btn btn-primary btn-sm">Get Started</Link>
+          </div>
         </div>
       </header>
 
-      <section className="flex items-center justify-center min-h-screen bg-cover bg-center bg-no-repeat px-3"
-        style={{ backgroundImage: 'url(https://source.unsplash.com/random/1600x900?education)' }}>
-        <div className="text-center p-5 backdrop-blur-xl bg-black/40 rounded-lg">
-          <h1 className="text-5xl font-extrabold text-white drop-shadow-lg mb-5">Welcome to QuizAI</h1>
-          <p className="text-lg text-gray-300 mb-10">Your Ultimate Platform for Creating and Participating in Quizzes</p>
-          <p className="text text-gray-300 mb-10">Generate, Learn, Ace</p>
-          <Link href="/register" className="btn btn-primary shadow-lg transform transition hover:scale-105">Get Started</Link>
-        </div>
-      </section>
+      <main>
+        {/* Hero */}
+        <section className="relative overflow-hidden py-16 md:py-24 px-4">
+          <div className="max-w-5xl mx-auto text-center space-y-6">
+            <span className="badge badge-primary badge-outline px-4 py-3 font-medium">
+              Smart &bull; Playful &bull; Focused
+            </span>
+            <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight leading-tight">
+              Generate, Host &amp; Master Quizzes with{' '}
+              <span className="text-primary">AI Study Coaching</span>
+            </h1>
+            <p className="max-w-2xl mx-auto text-base md:text-lg text-base-content/75">
+              Build rigorous assessments from notes, PDFs, or images in seconds. Host live multiplayer
+              quiz rooms, grade essays with rubrics, and retain knowledge through SM-2 flashcards.
+            </p>
 
-      <section id="features" className="py-20 px-3">
-        <div className="container mx-auto text-center">
-          <h2 className="text-4xl font-bold text-white mb-10">Features</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 text-gray-400">
-            <div className="p-10 backdrop-blur-xl bg-black/60 rounded-lg shadow-lg hover:shadow-2xl transition transform hover:-translate-y-2">
-              <FaBook className="text-6xl text-white mb-5 mx-auto" />
-              <h3 className="text-2xl font-bold mb-3">Create Quizzes</h3>
-              <p>Create custom quizzes with multiple question types and manage them effortlessly.</p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <Link href="/register" className="btn btn-primary btn-lg gap-2 rounded-xl">
+                Start Creating Free <ArrowRight className="h-5 w-5" />
+              </Link>
+              <Link href="/dashboard" className="btn btn-outline btn-lg rounded-xl">
+                Open Dashboard
+              </Link>
             </div>
-            <div className="p-10 backdrop-blur-xl bg-black/60 rounded-lg shadow-lg hover:shadow-2xl transition transform hover:-translate-y-2">
-              <FaUserAlt className="text-6xl text-white mb-5 mx-auto" />
-              <h3 className="text-2xl font-bold mb-3">User Management</h3>
-              <p>Manage user accounts, track progress, and view quiz participation statistics.</p>
-            </div>
-            <div className="p-10 backdrop-blur-xl bg-black/60 rounded-lg shadow-lg hover:shadow-2xl transition transform hover:-translate-y-2">
-              <FaRegQuestionCircle className="text-6xl text-white mb-5 mx-auto" />
-              <h3 className="text-2xl font-bold mb-3">Responsive Design</h3>
-              <p>Enjoy a seamless experience on both mobile and desktop devices.</p>
-            </div>
+
+            {/* Quick Live Room Join Bar */}
+            <QuickRoomJoin />
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section id="about" className="py-20 px-3">
-        <div className="container mx-auto text-center backdrop-blur bg-black/50 rounded-lg shadow-lg py-14 px-3">
-          <h2 className="text-4xl font-bold text-white mb-10">About QuizAI</h2>
-          <p className="max-w-3xl mx-auto text-lg text-white">
-            QuizAI is a modern platform designed to make quiz creation and participation easier and more enjoyable.
-            With a user-friendly interface and powerful tools, QuizAI is the perfect solution for educators,
-            trainers, and quiz enthusiasts.
-          </p>
-        </div>
-      </section>
+        {/* Features Grid */}
+        <section id="features" className="py-16 px-4 max-w-7xl mx-auto">
+          <div className="text-center mb-12 space-y-2">
+            <h2 className="text-3xl font-bold">Everything educators and learners need</h2>
+            <p className="text-base-content/70">
+              Built for fast study sessions, classroom competitions, and deep mastery.
+            </p>
+          </div>
 
-      <section id="contact" className="py-20 px-3">
-        <div className="container mx-auto text-center">
-          <h2 className="text-4xl font-bold text-white mb-10">Contact Us</h2>
-          <p className="max-w-lg mx-auto text-lg mb-5 text-white">Have any questions? Feel free to reach out to us at <a href="mailto:omprxz@gmail.com" className="text-white underline">omprxz@gmail.com</a>.</p>
-          <Link href="/register" className="btn btn-primary shadow-lg transform transition hover:scale-105 mt-4">Get Started</Link>
-        </div>
-      </section>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {FEATURES.map((f) => {
+              const Icon = f.icon;
+              return (
+                <article
+                  key={f.title}
+                  className="card bg-base-100 border border-base-300 rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-4">
+                    <Icon className="h-6 w-6" />
+                  </div>
+                  <h3 className="text-lg font-bold mb-2">{f.title}</h3>
+                  <p className="text-sm text-base-content/75 leading-relaxed">{f.desc}</p>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      </main>
 
-      <footer className="bg-blue-900 text-white py-5 px-3">
-        <div className="container mx-auto text-center">
-          <p>&copy; 2024 QuizAI. All Rights Reserved.</p>
+      <footer className="border-t border-base-300 bg-base-100 py-8 px-4 mt-12">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-base-content/70">
+          <p>&copy; {new Date().getFullYear()} QuizAI. Built for modern learning.</p>
+          <div className="flex items-center gap-4">
+            <Link href="/feedback" className="hover:text-primary">Feedback</Link>
+            <Link href="/leaderboard" className="hover:text-primary">Leaderboard</Link>
+            <Link href="/login" className="hover:text-primary">Sign in</Link>
+          </div>
         </div>
       </footer>
     </div>
   );
-};
-
-export default HomePage;
+}

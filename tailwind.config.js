@@ -1,26 +1,77 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-    content: ["./src/**/*.{js,ts,jsx,tsx}", "./src/app/**/*.{js,ts,jsx,tsx}"],
-    theme: {
-      extend: {
-            screens: {
-                'print': { 'raw': 'print' },
-            }
-        }
+  content: ['./src/**/*.{js,ts,jsx,tsx}', './src/app/**/*.{js,ts,jsx,tsx}'],
+  theme: {
+    extend: {
+      fontFamily: {
+        sans: ['var(--font-sans)', 'var(--font-devanagari)', 'system-ui', 'sans-serif'],
+        display: ['var(--font-display)', 'var(--font-sans)', 'var(--font-devanagari)', 'sans-serif'],
+      },
+      screens: {
+        print: { raw: 'print' },
+      },
     },
-    plugins: [
-        require("daisyui"),
+  },
+  plugins: [require('daisyui')],
+  darkMode: ['class', '[data-theme="quizai-dark"]'],
+  daisyui: {
+    themes: [
+      {
+        quizai: {
+          primary: '#4F46E5',
+          'primary-content': '#FFFFFF',
+          secondary: '#0F766E',
+          'secondary-content': '#FFFFFF',
+          accent: '#F59E0B',
+          'accent-content': '#0F172A',
+          neutral: '#1E293B',
+          'neutral-content': '#F8FAFC',
+          'base-100': '#FFFFFF',
+          'base-200': '#F8FAFC',
+          'base-300': '#E2E8F0',
+          'base-content': '#0F172A',
+          info: '#0284C7',
+          'info-content': '#FFFFFF',
+          success: '#15803D',
+          'success-content': '#FFFFFF',
+          warning: '#B45309',
+          'warning-content': '#FFFFFF',
+          error: '#B91C1C',
+          'error-content': '#FFFFFF',
+        },
+        'quizai-dark': {
+          primary: '#818CF8',
+          'primary-content': '#0F172A',
+          secondary: '#2DD4BF',
+          'secondary-content': '#0F172A',
+          accent: '#FBBF24',
+          'accent-content': '#0F172A',
+          neutral: '#1E293B',
+          'neutral-content': '#F8FAFC',
+          'base-100': '#111827',
+          'base-200': '#0B0F19',
+          'base-300': '#1F2937',
+          'base-content': '#F8FAFC',
+          info: '#38BDF8',
+          'info-content': '#0F172A',
+          success: '#22C55E',
+          'success-content': '#0F172A',
+          warning: '#FBBF24',
+          'warning-content': '#0F172A',
+          error: '#F87171',
+          'error-content': '#0F172A',
+        },
+      },
+      'autumn',
+      'night',
+      'light',
+      'dark',
+      'coffee',
+      'corporate',
+      'retro',
+      'black',
+      'valentine',
     ],
-    darkMode: ['class', '[data-theme="night"]'],
-    daisyui: {
-        themes: [
-            "autumn", {
-              "night": {
-                ...require("daisyui/src/theming/themes")["night"],
-                error: "hsl(0, 84.2%, 60.2%)",
-              }
-            }, "light", "dark", "coffee", "corporate", "retro", "black", "valentine", "night"
-        ],
-        darkTheme: "night",
-    }
+    darkTheme: 'quizai-dark',
+  },
 };

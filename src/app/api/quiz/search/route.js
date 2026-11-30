@@ -1,65 +1,57 @@
-import Db from "@/utils/db";
-import Quiz from "@/models/quiz";
-import { NextResponse } from "next/server";
+import connectDb from '@/lib/db';
+import Quiz from '@/models/quiz';
+import { apiError, apiSuccess, handleApiError } from '@/lib/errors';
+import { escapeRegex } from '@/lib/validation';
+import logger from '@/lib/logger';
 
 export async function GET(req) {
   try {
-    await Db();
+    await connectDb();
     const url = new URL(req.url);
-    const searchTerm = url.searchParams.get('term');
-    const page = parseInt(url.searchParams.get('page') || '1');
-    const limit = parseInt(url.searchParams.get('limit') || '15');
-    
-    if (!searchTerm || searchTerm.length < 2) {
-      return NextResponse.json({
-        message: 'Search term must be at least 2 characters',
-        success: false
-      }, {
-        status: 400
+    const rawTerm = (url.searchParams.get('term') || '').trim();
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(30, Math.max(1, parseInt(url.searchParams.get('limit') || '15', 10) || 15));
+
+    if (rawTerm.length < 2 || rawTerm.length > 100) {
+      return apiError('Search term must be between 2 and 100 characters', {
+        status: 400,
+        code: 'INVALID_SEARCH_TERM',
       });
     }
 
+    const safeTerm = escapeRegex(rawTerm);
     const skip = (page - 1) * limit;
-    
-    // Build search query to match against multiple fields
+
     const searchQuery = {
-      visibility: 'public', // Only search for public quizzes
+      visibility: 'public',
       $or: [
-        { title: { $regex: searchTerm, $options: 'i' } },
-        { description: { $regex: searchTerm, $options: 'i' } },
-        { category: { $regex: searchTerm, $options: 'i' } },
-        { level: { $regex: searchTerm, $options: 'i' } },
-        { language: { $regex: searchTerm, $options: 'i' } },
-        { type: { $regex: searchTerm, $options: 'i' } }
-      ]
+        { title: { $regex: safeTerm, $options: 'i' } },
+        { description: { $regex: safeTerm, $options: 'i' } },
+        { category: { $regex: safeTerm, $options: 'i' } },
+        { level: { $regex: safeTerm, $options: 'i' } },
+        { language: { $regex: safeTerm, $options: 'i' } },
+        { type: { $regex: safeTerm, $options: 'i' } },
+      ],
     };
 
-    // Get total count for pagination
-    const totalQuizzes = await Quiz.countDocuments(searchQuery);
-    
-    // Get paginated results
-    const quizzes = await Quiz.find(searchQuery)
-      .select("title description type level category duration language total_questions visibility createdAt")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit);
+    const [totalQuizzes, quizzes] = await Promise.all([
+      Quiz.countDocuments(searchQuery),
+      Quiz.find(searchQuery)
+        .select('title description type level category duration language total_questions visibility createdAt')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
 
-    return NextResponse.json({
+    return apiSuccess({
       quizzes,
       total: totalQuizzes,
       page,
       limit,
       hasMore: skip + quizzes.length < totalQuizzes,
-      success: true
     });
-    
   } catch (error) {
-    console.log('Server error:', error);
-    return NextResponse.json({
-      message: 'Server error',
-      success: false
-    }, {
-      status: 500
-    });
+    return handleApiError(error, logger);
   }
 }

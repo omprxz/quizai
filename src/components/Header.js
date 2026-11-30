@@ -1,253 +1,265 @@
-"use client";
+'use client';
+
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
-import axios from 'axios';
-import { useRouter, usePathname } from 'next/navigation';
-import { FaHome, FaArrowLeft, FaSearch } from 'react-icons/fa';
-import { FaRegCircleQuestion, FaRegCircleUser } from "react-icons/fa6";
-import useLogout from "@/utils/logout";
-import { useDispatch, useSelector } from 'react-redux';
-import { modifyAtPath } from '@/reduxStates/atPathSlice';
-import { Feedback } from '@/components/forms';
-import SearchOverlay from '@/components/SearchOverlay';
+import dynamic from 'next/dynamic';
+import { usePathname } from 'next/navigation';
+import { useSession } from 'next-auth/react';
+import {
+  Sparkles,
+  LayoutDashboard,
+  Search,
+  Layers,
+  Trophy,
+  Radio,
+  Sun,
+  Moon,
+  LogOut,
+  Settings,
+  User as UserIcon,
+  ClipboardList,
+  MessageSquare,
+} from 'lucide-react';
+import useLogout from '@/utils/logout';
 
-const Header = () => {
-  const router = useRouter();
-  const pathname = usePathname();
-  const dispatch = useDispatch()
-  
-  const config = JSON.parse(process.env.CONFIG);
-  const authUrls = config.authUrls.map((pattern) => new RegExp(pattern));
-  const isAuthUrl = authUrls.some((regex) => regex.test(pathname));
-  const { logOut, loggingOut } = useLogout();
-  const [ppOpen, setPpOpen] = useState(false);
-  const [fbOpen, setFbOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [userImage, setUserImage] = useState('/user.png');
-  const [token, setToken] = useState(null);
-  const imgRef = useRef(null);
-  const menuRef = useRef(null);
-  const atPath = useSelector((state) => state.atPath.value);
-  const initialRender = useRef(true);
-  const ISSERVER = typeof window === "undefined";
-  const [theme, setTheme] = useState(() => {
-    if (!ISSERVER) {
-        return localStorage.getItem('theme') || '';
-    }
-    return '';
+const SearchOverlay = dynamic(() => import('@/components/SearchOverlay'), {
+  ssr: false,
 });
-const [feedbackPublic, setFeedbackPublic] = useState(false)
-  
-  useEffect(() => {
-    setToken(localStorage?.getItem('authToken'));
-  }, [router, pathname, loggingOut]);
-  
-  useEffect(() => {
-    setPpOpen(false);
-    if (initialRender.current) {
-      initialRender.current = false;
-    } else {
-      dispatch(modifyAtPath(atPath+1));
-    }
-  }, [pathname]);
 
-  // on change pathname toggle the search open false
+export default function Header() {
+  const pathname = usePathname();
+  const { data: session, status } = useSession();
+  const { logOut, loggingOut } = useLogout();
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [theme, setTheme] = useState('quizai');
+  const menuRef = useRef(null);
 
   useEffect(() => {
-    if (searchOpen) {
-      setSearchOpen(false);
-      document.body.style.overflow = '';
-    }
-  }, [pathname]);
-
-  useEffect(() => {
-    axios.get('/api/user')
-      .then((res) => {
-        setUserImage(res?.data?.data?.image || '/user.png');
-      })
-      .catch((e) => console.error(e.response.data));
+    const saved = localStorage.getItem('theme');
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const initial =
+      saved === 'quizai-dark' || saved === 'night'
+        ? 'quizai-dark'
+        : saved || (prefersDark ? 'quizai-dark' : 'quizai');
+    document.documentElement.setAttribute('data-theme', initial);
+    const id = setTimeout(() => setTheme(initial), 0);
+    return () => clearTimeout(id);
   }, []);
 
   useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (
-        menuRef.current && !menuRef.current.contains(event.target) &&
-        imgRef.current && !imgRef.current.contains(event.target)
-      ) {
-        setPpOpen(false);
+    const handleOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuOpen(false);
       }
     };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  useEffect(() => {
-    if (loggingOut) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [loggingOut]);
-  
-  useEffect(() => {
-    localStorage.setItem('theme', theme)
-    const localTheme = localStorage.getItem('theme')
-    if(localTheme){
-    document.querySelector('html').setAttribute('data-theme', localTheme)
-    }
-  }, [theme])
-  
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    if(!theme){
-    setTheme(mediaQuery.matches ? 'night' : 'autumn');
-    }
-    const handler = (e) => setTheme(e.matches ? 'night' : 'autumn');
-    mediaQuery.addEventListener('change', handler);
+  const toggleTheme = () => {
+    const next = theme === 'quizai-dark' ? 'quizai' : 'quizai-dark';
+    setTheme(next);
+    localStorage.setItem('theme', next);
+    document.documentElement.setAttribute('data-theme', next);
+  };
 
-    return () => mediaQuery.removeEventListener('change', handler);
-  }, []);
-  
-  const handleBack = () => {
-    router.back();
-    if(atPath > 1){
-      dispatch(modifyAtPath(atPath-2));
-    }
-  };
-  
-  const handleThemeChange = (e) => {
-    if(e.target.checked){
-      setTheme("night")
-    }else{
-      setTheme("autumn")
-    }
-  }
-  
-  const handleSearchToggle = () => {
-    setSearchOpen(prev => !prev);
-    if (searchOpen) {
-      document.body.style.overflow = '';
-    } else {
-      document.body.style.overflow = 'hidden';
-    }
-  };
-  
-  if(pathname == '/'){
+  if (pathname === '/' || pathname.startsWith('/room/')) {
     return null;
   }
 
+  const isAuthenticated = status === 'authenticated' && Boolean(session?.user);
+
   return (
-    <div className='mb-16'>
-      {ppOpen && token && (
-        <div ref={menuRef} className="fixed bottom-16 right-6 p-3 z-50">
-          <div className="rounded p-3 flex flex-col justify-start gap-2 text-sm bg-neutral text-white glass shadow-sm shadow-neutral">
-            <Link href='/dashboard/settings'>Settings</Link>
-            <hr />
-            <button onClick={logOut}>Logout</button>
-          </div>
-        </div>
+    <>
+      {searchOpen && (
+        <SearchOverlay isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
       )}
-      
-      {loggingOut && (
-        <div className="fixed top-0 left-0 w-full h-full flex items-center justify-center bg-black bg-opacity-70 z-50">
-          <div className="text-center">
-            <div className="loading loading-ring loading-lg"></div>
-            <p className="mt-4 text-lg font-medium text-white">Signing you out, please wait...</p>
-          </div>
-        </div>
-      )}
-      
-      {
-  <div className={`fixed top-0 left-0 z-10 transition-all duration-[400ms] w-full h-full justify-center items-center backdrop-blur-sm px-4 ${fbOpen ? 'flex opacity-100 scale-100' : 'opacity-0 scale-0 pointer-events-none'}`}>
-    <Feedback setFbOpen={setFbOpen} />
-  </div>
-}
 
-      {/* Search Overlay */}
-      <SearchOverlay isOpen={searchOpen} onClose={handleSearchToggle} />
+      <header className="sticky top-0 z-40 w-full bg-base-100/90 backdrop-blur border-b border-base-300 print:hidden">
+        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+          <Link
+            href={isAuthenticated ? '/dashboard' : '/'}
+            className="flex items-center gap-2 font-display font-bold text-xl tracking-tight"
+          >
+            <span className="p-1.5 rounded-xl bg-primary text-primary-content">
+              <Sparkles className="h-5 w-5" />
+            </span>
+            <span>QuizAI</span>
+          </Link>
 
-      <header className="fixed bottom-0 w-full backdrop-blur z-40 border-t-[1.5px] border-base print:hidden">
-        <div className="navbar flex justify-around items-center h-16">
-        
-          {atPath > 1 && (
-            <div className="flex items-center">
-              <button onClick={handleBack} className="btn btn-ghost btn-circle">
-                <FaArrowLeft className="text-xl" />
-              </button>
-            </div>
-          )}
-          {
-            <label className="swap swap-rotate">
-  <input type="checkbox" checked={theme=== 'night'} onChange={handleThemeChange} />
-
-  <svg
-    className="swap-on h-6 w-6 fill-current"
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24">
-    <path
-      d="M5.64,17l-.71.71a1,1,0,0,0,0,1.41,1,1,0,0,0,1.41,0l.71-.71A1,1,0,0,0,5.64,17ZM5,12a1,1,0,0,0-1-1H3a1,1,0,0,0,0,2H4A1,1,0,0,0,5,12Zm7-7a1,1,0,0,0,1-1V3a1,1,0,0,0-2,0V4A1,1,0,0,0,12,5ZM5.64,7.05a1,1,0,0,0,.7.29,1,1,0,0,0,.71-.29,1,1,0,0,0,0-1.41l-.71-.71A1,1,0,0,0,4.93,6.34Zm12,.29a1,1,0,0,0,.7-.29l.71-.71a1,1,0,1,0-1.41-1.41L17,5.64a1,1,0,0,0,0,1.41A1,1,0,0,0,17.66,7.34ZM21,11H20a1,1,0,0,0,0,2h1a1,1,0,0,0,0-2Zm-9,8a1,1,0,0,0-1,1v1a1,1,0,0,0,2,0V20A1,1,0,0,0,12,19ZM18.36,17A1,1,0,0,0,17,18.36l.71.71a1,1,0,0,0,1.41,0,1,1,0,0,0,0-1.41ZM12,6.5A5.5,5.5,0,1,0,17.5,12,5.51,5.51,0,0,0,12,6.5Zm0,9A3.5,3.5,0,1,1,15.5,12,3.5,3.5,0,0,1,12,15.5Z" />
-  </svg>
-
-  <svg
-    className="swap-off h-6 w-6 fill-current"
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24">
-    <path
-      d="M21.64,13a1,1,0,0,0-1.05-.14,8.05,8.05,0,0,1-3.37.73A8.15,8.15,0,0,1,9.08,5.49a8.59,8.59,0,0,1,.25-2A1,1,0,0,0,8,2.36,10.14,10.14,0,1,0,22,14.05,1,1,0,0,0,21.64,13Zm-9.5,6.69A8.14,8.14,0,0,1,7.08,5.22v.27A10.15,10.15,0,0,0,17.22,15.63a9.79,9.79,0,0,0,2.1-.22A8.11,8.11,0,0,1,12.14,19.73Z" />
-  </svg>
-</label>
-          }
-          <div className="flex items-center">
-            <Link href={isAuthUrl ? '/' : '/dashboard'} className="btn btn-ghost btn-circle">
-              <FaHome className="text-xl" />
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1">
+            {isAuthenticated && (
+              <>
+                <Link
+                  href="/dashboard"
+                  className={`btn btn-ghost btn-sm gap-1.5 ${pathname === '/dashboard' ? 'btn-active' : ''}`}
+                >
+                  <LayoutDashboard className="h-4 w-4" /> Dashboard
+                </Link>
+                <Link
+                  href="/dashboard/flashcards"
+                  className={`btn btn-ghost btn-sm gap-1.5 ${pathname.startsWith('/dashboard/flashcards') ? 'btn-active' : ''}`}
+                >
+                  <Layers className="h-4 w-4" /> Flashcards
+                </Link>
+              </>
+            )}
+            <Link
+              href="/leaderboard"
+              className={`btn btn-ghost btn-sm gap-1.5 ${pathname.startsWith('/leaderboard') ? 'btn-active' : ''}`}
+            >
+              <Trophy className="h-4 w-4" /> Leaderboard
             </Link>
-          </div>
-          
-          {/* Search Button */}
-          <div className="flex items-center">
-            <button onClick={handleSearchToggle} className="btn btn-ghost btn-circle">
-              <FaSearch className="text-xl" />
-            </button>
-          </div>
-          
-          {
-            feedbackPublic &&
-            <FaRegCircleQuestion className='text-xl' onClick={()=>setFbOpen(prev => !prev)} />
-          }
-          { token ?
-          <div className="flex items-center">
-            <button onClick={() => {
-              setPpOpen((prev) => !prev)
-            }} className="btn btn-ghost btn-circle">
-              {userImage || userImage !== '/user.png' ?
-               <FaRegCircleUser className='text-xl' /> :
-                <Image
-                ref={imgRef}
-                src={userImage || '/user.png'}
-                width="30"
-                height="30"
-                alt={userImage}
-                className='dark:shadow-gray-400 shadow-gray-800 shadow rounded-full aspect-square'
-              />
-              }
-            </button>
-          </div> : <div className="flex items-center">
-            <Link href='/login' className="btn btn-ghost btn-circle">
-               <FaRegCircleUser className='text-xl' />
+            <Link
+              href="/room"
+              className={`btn btn-ghost btn-sm gap-1.5 ${pathname.startsWith('/room') ? 'btn-active' : ''}`}
+            >
+              <Radio className="h-4 w-4" /> Live Room
             </Link>
+          </nav>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search public quizzes"
+              className="btn btn-ghost btn-sm btn-circle"
+            >
+              <Search className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'quizai-dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="btn btn-ghost btn-sm btn-circle"
+            >
+              {theme === 'quizai-dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            {isAuthenticated ? (
+              <div className="relative" ref={menuRef}>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((prev) => !prev)}
+                  aria-label={`${session.user.name || 'User'} — account menu`}
+                  aria-expanded={menuOpen}
+                  className="btn btn-ghost btn-sm gap-2 px-2"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-7 h-7 rounded-full bg-primary/15 text-primary font-bold flex items-center justify-center text-xs overflow-hidden"
+                  >
+                    {session.user.name?.[0]?.toUpperCase() || 'U'}
+                  </span>
+                  <span className="hidden sm:inline max-w-[120px] truncate text-sm font-medium">
+                    {session.user.name}
+                  </span>
+                </button>
+
+                {menuOpen && (
+                  <div className="absolute right-0 mt-2 w-52 bg-base-100 border border-base-300 rounded-2xl shadow-lg p-2 space-y-1 z-50">
+                    <Link
+                      href="/dashboard/settings/profile"
+                      prefetch={false}
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-base-200 text-sm"
+                    >
+                      <UserIcon className="h-4 w-4" /> Profile &amp; Gamification
+                    </Link>
+                    <Link
+                      href="/dashboard/quiz/myresponses"
+                      prefetch={false}
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-base-200 text-sm"
+                    >
+                      <ClipboardList className="h-4 w-4" /> My Attempts
+                    </Link>
+                    <Link
+                      href="/dashboard/settings"
+                      prefetch={false}
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-base-200 text-sm"
+                    >
+                      <Settings className="h-4 w-4" /> Settings
+                    </Link>
+                    <Link
+                      href="/feedback"
+                      prefetch={false}
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-base-200 text-sm"
+                    >
+                      <MessageSquare className="h-4 w-4" /> Feedback
+                    </Link>
+                    <div className="divider my-0.5" />
+                    <button
+                      type="button"
+                      onClick={logOut}
+                      disabled={loggingOut}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-error/10 text-error text-sm w-full text-left"
+                    >
+                      <LogOut className="h-4 w-4" /> {loggingOut ? 'Signing out...' : 'Sign out'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <Link href="/login" className="btn btn-ghost btn-sm">
+                  Sign in
+                </Link>
+                <Link href="/register" className="btn btn-primary btn-sm">
+                  Get started
+                </Link>
+              </div>
+            )}
           </div>
-          }
         </div>
       </header>
-    </div>
-  );
-};
 
-export default Header;
+      {/* Mobile bottom bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-base-100/95 backdrop-blur border-t border-base-300 flex justify-around items-center h-14 print:hidden"
+      >
+        <Link
+          href={isAuthenticated ? '/dashboard' : '/'}
+          className="flex flex-col items-center justify-center text-[11px] gap-0.5 px-3 py-1"
+          aria-label={isAuthenticated ? 'Home Dashboard' : 'Home'}
+        >
+          <LayoutDashboard className="h-5 w-5" />
+          <span>Home</span>
+        </Link>
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          className="flex flex-col items-center justify-center text-[11px] gap-0.5 px-3 py-1"
+          aria-label="Search quizzes"
+        >
+          <Search className="h-5 w-5" />
+          <span>Search</span>
+        </button>
+        <Link
+          href="/room"
+          className="flex flex-col items-center justify-center text-[11px] gap-0.5 px-3 py-1"
+          aria-label="Live Room"
+        >
+          <Radio className="h-5 w-5" />
+          <span>Live</span>
+        </Link>
+        {isAuthenticated && (
+          <Link
+            href="/dashboard/flashcards"
+            className="flex flex-col items-center justify-center text-[11px] gap-0.5 px-3 py-1"
+            aria-label="Cards Flashcards"
+          >
+            <Layers className="h-5 w-5" />
+            <span>Cards</span>
+          </Link>
+        )}
+      </nav>
+    </>
+  );
+}

@@ -1,284 +1,467 @@
-"use client";
-import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
-import axios from 'axios';
-import { RiLoader2Fill } from "react-icons/ri";
-import { MdErrorOutline, MdOutlineSportsScore, MdVisibility, MdLocalPrintshop } from "react-icons/md";
-import { LuTimer } from "react-icons/lu";
-import { FaRankingStar } from "react-icons/fa6";
-import { FaTimes, FaCheck } from "react-icons/fa";
-import { confirmAlert } from 'react-confirm-alert';
-import 'react-confirm-alert/src/react-confirm-alert.css';
+'use client';
 
-export default function Page({ params }) {
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import {
+  Brain,
+  Sparkles,
+  Printer,
+  RotateCcw,
+  Trophy,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  MinusCircle,
+} from 'lucide-react';
+import showToast from '@/components/showToast';
+import { ScoreRing } from '@/components/ui';
+import { getUserAiRequestHeaders } from '@/lib/browserCrypto';
+
+function formatTime(s) {
+  const sec = Math.max(0, Number(s) || 0);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const rem = sec % 60;
+  if (h > 0) return `${h}h ${m}m ${rem}s`;
+  if (m > 0) return `${m}m ${rem}s`;
+  return `${rem}s`;
+}
+
+export default function ResponseResultPage() {
+  const params = useParams();
   const router = useRouter();
+  const responseId = params?.id;
 
-  const [responseDetails, setResponseDetails] = useState({});
-  const [dataStatus, setDataStatus] = useState(0);
-  const [dataMsg, setDataMsg] = useState('Loading result data, please hold on...');
+  const [details, setDetails] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const resultRef = useRef();
-  const accordionToggle = useRef();
-  const accordionDiv = useRef();
-  
+  const [coach, setCoach] = useState(null);
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [creatingRevision, setCreatingRevision] = useState(false);
+  const [overrideScores, setOverrideScores] = useState({});
+  const [savingGradeId, setSavingGradeId] = useState('');
+
   useEffect(() => {
-    const fetchResponseDetails = async () => {
-      try {
-        const responseDetails = await axios.get('/api/quiz/response?id=' + params.id);
-        setDataStatus(1);
-        setResponseDetails(responseDetails.data);
-      } catch (error) {
-        setDataStatus(-1);
-        setDataMsg(error.response?.data?.message || error.message);
-      }
+    if (!responseId) return;
+    let active = true;
+    fetch(`/api/quiz/response?id=${encodeURIComponent(responseId)}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Unable to load result');
+        return data;
+      })
+      .then((data) => {
+        if (!active) return;
+        setDetails(data);
+        if (data.coachAnalysis?.generatedAt) {
+          setCoach(data.coachAnalysis);
+        }
+        const initialOverrides = {};
+        for (const q of data.questions || []) {
+          if (q.question_type === 'subjective') {
+            initialOverrides[String(q._id)] = q.teacherScore ?? q.aiScore ?? 0;
+          }
+        }
+        setOverrideScores(initialOverrides);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err.message || 'Failed to load result');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
     };
+  }, [responseId]);
 
-    fetchResponseDetails();
-  }, [params.id]);
-
-  const formatTime = (timeInSeconds) => {
-    if (timeInSeconds >= 3600) {
-      return `${Math.floor(timeInSeconds / 3600)}h ${Math.floor((timeInSeconds % 3600) / 60)}m ${timeInSeconds % 60}s`;
-    } else if (timeInSeconds >= 60) {
-      return `${Math.floor(timeInSeconds / 60)}m ${timeInSeconds % 60}s`;
-    } else {
-      return `${timeInSeconds}s`;
+  const handleAnalyzeMistakes = async () => {
+    setCoachLoading(true);
+    try {
+      const aiHeaders = await getUserAiRequestHeaders();
+      const res = await fetch(`/api/quiz/response/${encodeURIComponent(responseId)}/coach`, {
+        method: 'POST',
+        headers: aiHeaders,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'AI Study Coach is unavailable');
+        return;
+      }
+      setCoach(data.analysis);
+      showToast.success('Study Coach analysis ready!');
+    } catch {
+      showToast.error('Network error reaching Study Coach');
+    } finally {
+      setCoachLoading(false);
     }
   };
 
-  const handlePrint = () => {
-    confirmAlert({
-      title: 'Print Answers!',
-      message: 'Would you like to print the submitted answers?',
-      overlayClassName: "backdrop-blur-xl opacity-90",
-      buttons: [
-        {
-          label: 'Cancel Print',
-        },
-        {
-          label: 'No',
-          onClick: () => {
-            accordionDiv.current.classList.add('print:hidden');
-            window.print()
-          }
-        },
-        {
-          label: 'Yes',
-          onClick: () => {
-            accordionDiv.current.classList.remove('print:hidden');
-            const accordionState = accordionToggle.current.checked
-            !accordionState && accordionToggle.current.click()
-            window.print()
-          }
-        },
-      ],
-    });
-    
+  const handleCreateRevisionQuiz = async () => {
+    setCreatingRevision(true);
+    try {
+      const aiHeaders = await getUserAiRequestHeaders();
+      const res = await fetch('/api/quiz/revision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...aiHeaders },
+        body: JSON.stringify({ responseId, total_questions: 5 }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'Unable to generate revision quiz');
+        return;
+      }
+      showToast.success('Revision quiz generated!');
+      router.push(`/dashboard/quiz/${data.quizId}/view`);
+    } catch {
+      showToast.error('Network error generating revision quiz');
+    } finally {
+      setCreatingRevision(false);
+    }
   };
 
+  const handleTeacherOverride = async (questionId) => {
+    const score = Number(overrideScores[questionId]);
+    if (Number.isNaN(score) || score < 0 || score > 10) {
+      showToast.error('Score must be between 0 and 10');
+      return;
+    }
+    setSavingGradeId(questionId);
+    try {
+      const res = await fetch(`/api/quiz/response/${encodeURIComponent(responseId)}/grade`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId, teacherScore: score }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'Unable to save grade');
+        return;
+      }
+      setDetails((prev) => ({
+        ...prev,
+        ...data.totals,
+        questions: prev.questions.map((q) =>
+          String(q._id) === questionId ? { ...q, ...data.question } : q
+        ),
+      }));
+      showToast.success('Teacher score saved!');
+    } catch {
+      showToast.error('Network error saving grade');
+    } finally {
+      setSavingGradeId('');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
+        <span className="loading loading-spinner loading-lg text-primary" />
+        <p className="text-sm text-base-content/70">Loading result...</p>
+      </div>
+    );
+  }
+
+  if (error || !details) {
+    return (
+      <main className="min-h-[60vh] flex flex-col items-center justify-center px-4 gap-4">
+        <div className="alert alert-error max-w-md" role="alert">
+          <span>{error || 'Result not found'}</span>
+        </div>
+        <Link href="/dashboard" className="btn btn-outline btn-sm">
+          Back to Dashboard
+        </Link>
+      </main>
+    );
+  }
+
+  const passingThreshold = details.passing_score ?? details.quizDetails?.passing_score;
+  const passed =
+    passingThreshold !== null && passingThreshold !== undefined
+      ? details.percentage >= passingThreshold
+      : details.percentage >= 50;
+
   return (
-    <div className="py-2 print:p-1">
-    <p className='fixed bottom-0 left-1/2 -translate-x-1/2 text-[0.5rem] text-gray-500 hidden print:block'>{process.env.NEXT_PUBLIC_APP_URL}</p>
-      {responseDetails._id ? (
-        <div className="max-w-sm print:max-w-2xl mx-auto pb-4 print:pb-0 px-3">
-          <h1 className="text-3xl font-bold text-blue-600 text-center mb-6 mt-3">Result Details</h1>
-
-          {/* Submission and Quiz Info */}
-          <div ref={resultRef}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-              <div className="bg-blue-900 rounded-md p-4 border-blue-800">
-                <p className="text-gray-400">
-                  <span className="font-semibold">Submitted on:</span>{' '}
-                  {new Date(responseDetails.createdAt).toLocaleString('en-US', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false
-                  }).replace(',', '')}
-                </p>
-                <p className="text-gray-400">
-                  <span className="font-semibold">Submitted by:</span>{' '}
-                  {responseDetails.username}
-                </p>
-              </div>
-
-              <div className="bg-gray-700 rounded-md p-4 shadow-lg">
-                <p className="text-gray-400">
-                  <span className="font-semibold">Quiz Title:</span>{' '}
-                  {responseDetails.quiz ? (
-                    <Link href={`/dashboard/quiz/${responseDetails.quizid}/view`} className="text-blue-400 hover:underline">
-                      {responseDetails.quizDetails.title}
-                    </Link>
-                  ) : (
-                    responseDetails.quizDetails.title
-                  )}
-                </p>
-                <p className="text-gray-400">
-                  <span className="font-semibold">Total Questions:</span>{' '}
-                  {responseDetails.total_questions}
-                </p>
-                {responseDetails.passing_score !== null && <p className="text-gray-400">
-                    <span className="font-semibold">Passing Score:</span>{' '}
-                    {responseDetails.passing_score === null ? "NULL" : ( responseDetails.passing_score === '0%' ? 0 : (`${responseDetails.passing_score.toFixed(2)}%`))}
-                  </p>
-                }
-              </div>
-            </div>
-
-            <div className='w-full flex justify-center my-6'>
-              <div className="bg-gray-700 shadow-lg w-full max-w-sm md:max-w-xs py-4 rounded-md md:py-4 flex flex-col gap-y-1 md:gap-y-2 justify-center items-center glass">
-                <p className="text-gray-200 font-bold text-xl">
-                  {`${responseDetails.rank}/${responseDetails.quizResponsesCount}`}
-                </p>
-                <FaRankingStar className='text-5xl text-gray-400' />
-              </div>
-            </div>
-
-            {/* Score Breakdown */}
-            <div className="flex flex-col justify-center items-center gap-4 mb-6 print:mb-0">
-              <div className="flex justify-center gap-4">
-                <div className="alert alert-success shadow-md">
-                  <span className="text-2xl font-bold">{responseDetails.correct}</span>
-                  <span className="text-sm font-medium">Correct</span>
-                </div>
-                <div className="alert alert-error shadow-md">
-                  <span className="text-2xl font-bold">{responseDetails.wrong}</span>
-                  <span className="text-sm font-medium">Wrong</span>
-                </div>
-                <div className="alert alert-warning shadow-md">
-                  <span className="text-2xl font-bold">{responseDetails.notAttempted}</span>
-                  <span className="text-sm font-medium">Skipped</span>
-                </div>
-              </div>
-
-              <div className="flex justify-center gap-4">
-                <div className="alert alert-success shadow-md">
-                  <span className="text-xl font-bold">{responseDetails.percentage.toFixed(2)}%</span>
-                  <MdOutlineSportsScore className='text-3xl' />
-                </div>
-                <div className="alert alert-warning shadow-md px-7 md:px-1">
-                  <span className="text-xl font-bold">
-                    {formatTime(responseDetails.timeTaken)}
-                  </span>
-                  <LuTimer className='text-3xl' />
-                </div>
-              </div>
-              {responseDetails.passing_score !== null && <div className={`alert ${responseDetails.percentage >= responseDetails.passing_score ? 'alert-success text-gray-200' : 'alert-error'} shadow-md w-2/3 md:w-auto md:px-5 md:mx-auto flex md:flex-row flex-col justify-center items-center`}>
-                <span className={`text-2xl font-bold`}>
-                  {responseDetails.percentage >= responseDetails.quizDetails.passing_score ? "Passed" : "Failed"}
+    <main className="max-w-4xl mx-auto px-4 py-8 space-y-6">
+      {/* Header Summary Card */}
+      <section className="card bg-base-100 border border-base-300 rounded-2xl p-6 shadow-sm">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+          <div className="flex flex-col sm:flex-row items-center gap-6">
+            <ScoreRing percentage={details.percentage} passed={passed} />
+            <div className="space-y-1.5 text-center sm:text-left">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <h1 className="text-2xl font-bold">{details.quizDetails?.title || 'Quiz Result'}</h1>
+                <span className={`badge ${passed ? 'badge-success' : 'badge-error'}`}>
+                  {passed ? 'Passed' : 'Needs Review'}
                 </span>
-                {responseDetails.percentage >= responseDetails.passing_score ? (<FaCheck className="text-3xl" />) : (<FaTimes className="text-3xl" />)}
               </div>
-              }
+              <p className="text-sm text-base-content/75">
+                Submitted by <strong>{details.username}</strong> &bull;{' '}
+                {new Date(details.createdAt).toLocaleString()}
+              </p>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs text-base-content/70 pt-1">
+                <span className="inline-flex items-center gap-1">
+                  <Trophy className="h-4 w-4 text-accent" /> Rank {details.rank} / {details.quizResponsesCount}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="h-4 w-4 text-primary" /> {formatTime(details.timeTaken)}
+                </span>
+                <span className="text-success font-medium">{details.correct} Correct</span>
+                <span className="text-error font-medium">{details.wrong} Wrong</span>
+                <span className="text-warning font-medium">{details.notAttempted} Skipped</span>
+              </div>
             </div>
- {/*Print Button */}
-            <div className="flex justify-center my-6 print:hidden">
-              <button onClick={handlePrint} className="btn btn-primary px-4">
-                Print <MdLocalPrintshop className='text-xl' />
-              </button>
-            </div>
-            {/* Answers Summary */}
-            {responseDetails.questions && (
-      <div className="w-full flex justify-center" ref={accordionDiv}>
-        <div className="collapse collapse-arrow join-item border border-base-300 rounded-md print:border-none">
-          <input type="checkbox" name="my-accordion-4" ref={accordionToggle} />
-          <div className="collapse-title text-xl font-bold text-base-1000 print:hidden">
-            View your answers <MdVisibility className='inline' />
           </div>
-          <div className="collapse-content">
-          <p className='hidden print:block font-bold text-xl mb-2'>Your Answers</p>
-            <div className="flex flex-col justify-center items-center gap-y-3 print:gap-y-5 text-xs w-full">
-              {responseDetails.questions.map((question, index) => {
-                const userAnswers = question.selected_answers;
 
-                return (
-                  <div
-                    key={question._id}
-                    className={`rounded-md py-4 border shadow px-3 w-full print:break-inside-avoid`}
-                  >
-                    <p className="font-bold text-sm">{index + 1}. {question.question_text}</p>
-                    <div className="flex flex-col justify-center items-start gap-4 mt-3">
-                      
-                      {question?.result && (
-                        <p className={`text-sm whitespace-break-spaces ${question.result === 'skipped' ? 'text-yellow-600' : (question.result === 'correct' ? 'text-green-500' : 'text-red-500')}`}>Result: <span className='capitalize'>{question.result}</span></p>
-                      )}
-                      {question.question_type !== 'subjective' ? (<>
-                        {question.options.map((option) => (
-                          <label
-                            key={option.id}
-                            className={`${question.correct_answers.includes(option.id) ? 'text-green-500' : ( userAnswers.includes(option.id) ? 'text-red-500' : 'text-gray-500')} flex flex-row flex-wrap break-words justify-start items-center gap-2`}
-                          >
-                            <input
-                              type={question.question_type === 'single_correct' ? 'radio' : 'checkbox'}
-                              name={question._id}
-                              value={option.id}
-                              readOnly
-                              checked={userAnswers.includes(option.id)}
-                            /> {option.text}
-                          </label>
-                        ))}
-                        {question?.reason && (
-                        <p className="text-sm whitespace-break-spaces">Reason: <p className='whitespace-break-spaces'>{question.reason}</p></p>
-                      )}
-                        </>
-                      ) : (
-                        <>
-                          <p
-                            className="textarea textarea-bordered w-full text-sm md:text-base p-2 h-auto"
-                          >{userAnswers.join(', ') || "Not Attempted"}</p>
-                          {question.correct_answers[0] && (
-                            <p className="text-sm whitespace-break-spaces">
-                              Correct Answer: <p className='whitespace-break-spaces text-green-500 text-sm'>{question.correct_answers[0]}</p>
-                            </p>
-                          )}
-                        </>
-                      )}
-                      
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+          <div className="flex flex-wrap gap-2 print:hidden">
+            {details.quiz && (
+              <Link
+                href={`/dashboard/quiz/${details.quizid}/view`}
+                className="btn btn-outline btn-sm gap-1.5"
+              >
+                <RotateCcw className="h-4 w-4" /> Retake
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="btn btn-ghost btn-sm gap-1.5"
+            >
+              <Printer className="h-4 w-4" /> Print
+            </button>
           </div>
         </div>
-      </div>
-    )}
+      </section>
 
-            {/* Retake Button */}
-            {responseDetails.quiz && (
-              <div className="mt-6 text-center">
-                <Link href={`/dashboard/quiz/${responseDetails.quizid}/view`} className="btn btn-primary print:hidden">
-                  Give Quiz Again
-                </Link>
-              </div>
+      {/* AI Study Coach */}
+      <section className="card bg-base-100 border border-secondary/40 rounded-2xl p-6 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <div className="p-2 rounded-xl bg-secondary/15 text-secondary">
+              <Brain className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold">AI Study Coach</h2>
+              <p className="text-xs text-base-content/70">
+                Pinpoint weak topics, get simple explanations, and practice only what you missed
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={handleAnalyzeMistakes}
+              disabled={coachLoading}
+              className="btn btn-secondary btn-sm gap-1.5"
+            >
+              <Sparkles className="h-4 w-4" />
+              {coachLoading ? 'Analyzing...' : coach ? 'Refresh Analysis' : 'Analyze My Mistakes'}
+            </button>
+
+            {(details.wrong > 0 || details.notAttempted > 0) && (
+              <button
+                type="button"
+                onClick={handleCreateRevisionQuiz}
+                disabled={creatingRevision}
+                className="btn btn-primary btn-sm gap-1.5"
+              >
+                {creatingRevision ? 'Generating...' : 'Generate Weak-Area Revision Quiz'}
+              </button>
             )}
           </div>
         </div>
-      ) : (
-        dataStatus === 0 ? (
-          <div className="flex items-center justify-center min-h-screen p-4">
-            <div className="alert alert-info shadow-lg max-w-md w-full mx-4">
-              <RiLoader2Fill className="animate-spin mr-3" />
-              <span className="text-sm">{dataMsg}</span>
-            </div>
+
+        {coach && (
+          <div className="space-y-4 pt-2">
+            <p className="text-sm bg-base-200 rounded-xl p-4">{coach.summary}</p>
+
+            {coach.weakTopics?.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-base-content/70">Weak topics:</span>
+                {coach.weakTopics.map((topic) => (
+                  <span key={topic} className="badge badge-warning badge-outline badge-sm">
+                    {topic}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {coach.explanations?.length > 0 && (
+              <div className="space-y-3">
+                {coach.explanations.map((item, idx) => (
+                  <div
+                    key={item.questionId || idx}
+                    className="border border-base-300 rounded-xl p-4 space-y-1.5"
+                  >
+                    <p className="font-semibold text-sm">{item.questionText}</p>
+                    <p className="text-sm text-base-content/80">{item.explanation}</p>
+                    {item.tip && (
+                      <p className="text-xs text-secondary font-medium">Tip: {item.tip}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        ) : dataStatus === -1 ? (
-          <div className="flex flex-col items-center justify-center min-h-screen p-4">
-            <div className="alert alert-error shadow-lg max-w-md w-full mx-4">
-              <MdErrorOutline className="text-2xl mr-3" />
-              <span>{dataMsg}</span>
-            </div>
-            <div className="mt-4 text-center">
-              <Link href="/" className="btn btn-link">
-                Explore QuizAI
-              </Link>
-            </div>
-          </div>
-        ) : null
-      )}
-    </div>
+        )}
+      </section>
+
+      {/* Detailed Question Breakdown */}
+      <section className="space-y-4">
+        <h2 className="text-xl font-bold">Answer Review</h2>
+        {(details.questions || []).map((q, idx) => {
+          const qId = String(q._id);
+          const selected = q.selected_answers || [];
+          const Icon =
+            q.result === 'correct'
+              ? CheckCircle2
+              : q.result === 'skipped'
+              ? MinusCircle
+              : XCircle;
+          const badgeCls =
+            q.result === 'correct'
+              ? 'text-success'
+              : q.result === 'skipped'
+              ? 'text-warning'
+              : 'text-error';
+
+          return (
+            <article
+              key={qId}
+              className="card bg-base-100 border border-base-300 rounded-2xl p-5 space-y-3 print:break-inside-avoid"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="font-bold text-base">
+                  {idx + 1}. {q.question_text}
+                </h3>
+                <span className={`inline-flex items-center gap-1 text-xs font-semibold capitalize shrink-0 ${badgeCls}`}>
+                  <Icon className="h-4 w-4" /> {q.result}
+                </span>
+              </div>
+
+              {q.question_type !== 'subjective' ? (
+                <ul className="space-y-1.5 text-sm">
+                  {(q.options || []).map((opt) => {
+                    const isCorrectOpt = (q.correct_answers || []).includes(opt.id);
+                    const isUserOpt = selected.includes(opt.id);
+                    return (
+                      <li
+                        key={opt.id}
+                        className={`px-3 py-2 rounded-xl border text-sm ${
+                          isCorrectOpt
+                            ? 'border-success bg-success/10 text-success font-medium'
+                            : isUserOpt
+                            ? 'border-error bg-error/10 text-error'
+                            : 'border-base-200 text-base-content/75'
+                        }`}
+                      >
+                        {opt.text}
+                        {isCorrectOpt && ' ✓'}
+                        {isUserOpt && !isCorrectOpt && ' (Your answer)'}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <div className="space-y-3 text-sm">
+                  <div className="bg-base-200 rounded-xl p-3">
+                    <p className="text-xs font-semibold text-base-content/60 mb-1">Your Answer</p>
+                    <p>{selected[0] || 'Not attempted'}</p>
+                  </div>
+
+                  {q.correct_answers?.[0] && (
+                    <div className="bg-success/10 rounded-xl p-3">
+                      <p className="text-xs font-semibold text-success mb-1">Model Answer</p>
+                      <p>{q.correct_answers[0]}</p>
+                    </div>
+                  )}
+
+                  {(q.finalScore !== null || q.aiScore !== null) && (
+                    <div className="border border-base-300 rounded-xl p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">
+                          Score: {q.finalScore ?? q.aiScore} / 10
+                        </span>
+                        <span className="badge badge-outline badge-xs">
+                          Graded by: {q.gradedBy || 'ai'}
+                        </span>
+                      </div>
+
+                      {q.strengths?.length > 0 && (
+                        <div>
+                          <p className="text-xs font-semibold text-success">Strengths</p>
+                          <ul className="list-disc list-inside text-xs text-base-content/80">
+                            {q.strengths.map((s, i) => (
+                              <li key={i}>{s}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {q.missingPoints?.length > 0 && (
+                        <div>
+                          <p className="text-xs font-semibold text-warning">Missing Points</p>
+                          <ul className="list-disc list-inside text-xs text-base-content/80">
+                            {q.missingPoints.map((m, i) => (
+                              <li key={i}>{m}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {q.improvedAnswer && (
+                        <div>
+                          <p className="text-xs font-semibold text-primary">Improved Sample Answer</p>
+                          <p className="text-xs text-base-content/80">{q.improvedAnswer}</p>
+                        </div>
+                      )}
+
+                      {details.isQuizOwner && (
+                        <div className="flex items-center gap-2 pt-2 border-t border-base-200 print:hidden">
+                          <label className="text-xs font-medium" htmlFor={`override-${qId}`}>
+                            Teacher Override (0–10):
+                          </label>
+                          <input
+                            id={`override-${qId}`}
+                            type="number"
+                            min={0}
+                            max={10}
+                            step={0.5}
+                            value={overrideScores[qId] ?? 0}
+                            onChange={(e) =>
+                              setOverrideScores((prev) => ({ ...prev, [qId]: e.target.value }))
+                            }
+                            className="input input-bordered input-xs w-20"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleTeacherOverride(qId)}
+                            disabled={savingGradeId === qId}
+                            className="btn btn-primary btn-xs"
+                          >
+                            {savingGradeId === qId ? 'Saving...' : 'Save Score'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {q.reason && (
+                <div className="text-xs text-base-content/75 bg-base-200 rounded-xl p-3">
+                  <strong>Explanation:</strong> {q.reason}
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </section>
+    </main>
   );
 }

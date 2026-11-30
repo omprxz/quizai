@@ -1,671 +1,594 @@
 'use client';
-import React, { useState, useEffect, useRef } from 'react';
-import SpeechRecognition, { useSpeechRecognition } from 'react-speech-recognition';
-import Mic from '@/components/Mic';
-import showToast from '@/components/showToast'
+
+import { useState, useRef, useId } from 'react';
 import { useRouter } from 'next/navigation';
-import axios from 'axios';
-import { IoMdSettings } from "react-icons/io";
-import { IoClose } from "react-icons/io5";
-import { RiLoader2Fill } from "react-icons/ri";
-import { LuFilePlus2 } from "react-icons/lu";
-import $ from 'jquery';
-import dynamic from 'next/dynamic';
-import {AiGenerateButton} from '@/components/buttons/buttons'
+import {
+  Sparkles,
+  Upload,
+  X,
+  Mic,
+  MicOff,
+  ChevronRight,
+  ChevronLeft,
+  Settings2,
+  Eye,
+} from 'lucide-react';
+import showToast from '@/components/showToast';
+import ApiKeysPanel from '@/components/ApiKeysPanel';
+import { getUserAiRequestHeaders } from '@/lib/browserCrypto';
 
-const useJQueryConfirm = () => {
-  useEffect(() => {
-    const loadJQueryConfirm = async () => {
-      const jQueryConfirm = (await import('jquery-confirm')).default;
-      const jQueryConfirmCss = await import('jquery-confirm/dist/jquery-confirm.min.css');
-    };
+const THEMES = [
+  'quizai',
+  'quizai-dark',
+  'autumn',
+  'night',
+  'light',
+  'dark',
+  'coffee',
+  'corporate',
+  'retro',
+  'black',
+  'valentine',
+];
 
-    loadJQueryConfirm();
-  }, []);
-};
+const CATEGORIES = [
+  { value: '', text: 'Auto-detect with AI' },
+  { value: 'art', text: 'Art' },
+  { value: 'business', text: 'Business' },
+  { value: 'economics', text: 'Economics' },
+  { value: 'general_knowledge', text: 'General Knowledge' },
+  { value: 'geography', text: 'Geography' },
+  { value: 'history', text: 'History' },
+  { value: 'languages', text: 'Languages' },
+  { value: 'literature', text: 'Literature' },
+  { value: 'math', text: 'Math' },
+  { value: 'philosophy', text: 'Philosophy' },
+  { value: 'psychology', text: 'Psychology' },
+  { value: 'science', text: 'Science' },
+  { value: 'space', text: 'Space' },
+  { value: 'sports', text: 'Sports' },
+  { value: 'technology', text: 'Technology' },
+];
 
-export default function Page() {
+const QUESTION_TYPES = [
+  { id: 'single_correct', label: 'Single Choice' },
+  { id: 'multi_correct', label: 'Multi Select' },
+  { id: 'subjective', label: 'Subjective (AI Rubric)' },
+];
+
+const MAX_FILES = 3;
+const MAX_FILE_SIZE = 4 * 1024 * 1024;
+
+export default function CreateQuizPage() {
   const router = useRouter();
-  useJQueryConfirm()
-  const {
-    transcript,
-    listening,
-    resetTranscript,
-    browserSupportsSpeechRecognition,
-  } = useSpeechRecognition();
-  const maxFileSize = 4 * 1024 * 1024;
-  const maxFiles = 5;
-  const [isRotated, setIsRotated] = useState(false);
-  const [showCustomSettings, setShowCustomSettings] = useState(false);
-  const [loading, setLoading] = useState(false)
-  
+  const titleId = useId();
+  const descId = useId();
+  const fileInputRef = useRef(null);
+  const recognitionRef = useRef(null);
+
+  const [step, setStep] = useState(1);
+  const [listening, setListening] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [progressMsg, setProgressMsg] = useState('');
+
   const [formData, setFormData] = useState({
     title: '',
     description: '',
-    useFile: false,
     files: [],
-    total_questions: '5',
+    total_questions: 5,
     visibility: 'public',
     level: 'Medium',
-    type: ['single_correct', 'multi_correct', 'subjective'],
+    type: ['single_correct', 'multi_correct'],
     category: '',
     duration: '',
-    passing_score: '',
+    passing_score: '60',
     language: 'English',
     shuffle_question: false,
     shuffle_option: false,
-    theme: localStorage.getItem('theme') || 'autumn'
+    theme: 'quizai',
   });
-  
-  const fileInputRef = useRef(null)
-  const textareaRef = useRef(null)
-  
-  const themes = [
-      "autumn",
-      "night",
-      "light",
-      "dark",
-      "coffee",
-      "corporate",
-      "retro",
-      "black",
-      "valentine",
-      "night"
-    ]
-  const categories = [
-    { value: "art", text: "Art" },
-    { value: "business", text: "Business" },
-    { value: "comics", text: "Comics" },
-    { value: "current_events", text: "Current Events" },
-    { value: "economics", text: "Economics" },
-    { value: "entertainment", text: "Entertainment" },
-    { value: "food", text: "Food" },
-    { value: "general_knowledge", text: "General Knowledge" },
-    { value: "geography", text: "Geography" },
-    { value: "history", text: "History" },
-    { value: "languages", text: "Languages" },
-    { value: "literature", text: "Literature" },
-    { value: "math", text: "Math" },
-    { value: "movies", text: "Movies" },
-    { value: "music", text: "Music" },
-    { value: "mythology", text: "Mythology" },
-    { value: "nature", text: "Nature" },
-    { value: "philosophy", text: "Philosophy" },
-    { value: "politics", text: "Politics" },
-    { value: "psychology", text: "Psychology" },
-    { value: "religion", text: "Religion" },
-    { value: "science", text: "Science" },
-    { value: "space", text: "Space" },
-    { value: "sports", text: "Sports" },
-    { value: "technology", text: "Technology" }
-];
 
-  useEffect(() => {
-    const handleThemeChange = () => {
-      const theme = document.querySelector("html").getAttribute("data-theme");
-      if (theme) {
-        setFormData((prevData) => ({
-          ...prevData,
-          theme: theme,
+  const handleField = (name, value) => {
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const toggleType = (typeId) => {
+    setFormData((prev) => {
+      const exists = prev.type.includes(typeId);
+      const next = exists ? prev.type.filter((t) => t !== typeId) : [...prev.type, typeId];
+      return { ...prev, type: next.length > 0 ? next : [typeId] };
+    });
+  };
+
+  const handleToggleMic = () => {
+    if (typeof window === 'undefined') return;
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast.error('Voice dictation is not supported in this browser.');
+      return;
+    }
+
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+
+    const rec = new SpeechRec();
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (event) => {
+      const spoken = Array.from(event.results)
+        .map((r) => r[0].transcript)
+        .join(' ')
+        .trim();
+      if (spoken) {
+        setFormData((prev) => ({
+          ...prev,
+          description: `${prev.description} ${spoken}`.trim().slice(0, 5000),
         }));
       }
     };
-  
-    const observer = new MutationObserver(handleThemeChange);
-    observer.observe(document.querySelector("html"), {
-      attributes: true,
-      attributeFilter: ["data-theme"],
-    });
-  
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-  
-
-  const maxChars = 5000;
-  const remainingChars = maxChars - formData.description.length;
-  
-  const handleMic = () => {
-    if (listening) {
-      SpeechRecognition.stopListening();
-      const textarea = textareaRef.current;
-      const cursorPosition = textarea.selectionStart;
-      let newText = formData.description
-      if(transcript.trim() !== ""){
-       newText = 
-        formData.description.slice(0, cursorPosition).trimEnd() + ' ' + 
-        transcript + ' ' +
-        formData.description.slice(cursorPosition).trimStart();
-      }
-      setFormData(prev => ({...prev, description: newText}));
-      resetTranscript();
-    } else {
-      resetTranscript();
-      SpeechRecognition.startListening({ continuous: true });
-    }
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    rec.start();
+    setListening(true);
   };
-  
-  const handleFileInputButtonClick = () => {
-    if(fileInputRef.current){
-      if(formData.files.length < maxFiles){
-      fileInputRef.current.click()
-      }else{
-        showToast.error(`You can only upload up to ${maxFiles} files.`);
-      }
-    }
-  }
-  
+
   const handleFileChange = (e) => {
-  const selectedFiles = Array.from(e.target.files);
-  const existingFilesCount = formData.files.length;
+    const selected = Array.from(e.target.files || []);
+    if (!selected.length) return;
 
-  if (existingFilesCount >= maxFiles) {
-    showToast.error(`You can only upload up to ${maxFiles} files.`);
-    e.target.value = null;
-    return;
-  }
-
-  let validFiles = [];
-  let totalSize = formData.files.reduce((acc, file) => acc + file.size, 0);
-
-  for (const file of selectedFiles) {
-    if (file.size > maxFileSize) {
-      showToast.error(`File ${file.name} is too large (Limit ${maxFileSize / (1024 * 1024)}MB).`);
-      continue;
+    const valid = [];
+    for (const file of selected) {
+      if (formData.files.length + valid.length >= MAX_FILES) {
+        showToast.error(`Maximum ${MAX_FILES} files allowed.`);
+        break;
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        showToast.error(`${file.name} exceeds 4MB limit.`);
+        continue;
+      }
+      valid.push(file);
     }
 
-    if (totalSize + file.size <= maxFileSize) {
-      validFiles.push(file);
-      totalSize += file.size;
-    } else {
-      showToast.error(`Adding '${file.name.slice(0, 20)}${file.name.length > 20 ? '...' : ''}' would exceed the total size limit of ${maxFileSize / (1024 * 1024)}MB.`);
+    if (valid.length > 0) {
+      setFormData((prev) => ({ ...prev, files: [...prev.files, ...valid] }));
     }
+    e.target.value = '';
+  };
 
-    if (validFiles.length + existingFilesCount >= maxFiles) {
-      showToast(`You can only upload ${maxFiles} files!`, { icon: '📁'});
-      break;
-    }
-  }
-
-  if (validFiles.length === 0) {
-    showToast.error('No valid files selected.');
-    e.target.value = null;
-    return;
-  }
-
-  setFormData(prev => ({
-    ...prev,
-    files: [...prev.files, ...validFiles]
-  }));
-
-  e.target.value = null;
-};
-
-  const handleFileRemove = (index) => {
-  setFormData(prev => {
-    const updatedFiles = prev.files.filter((_, i) => i !== index);
-    return {
+  const removeFile = (index) => {
+    setFormData((prev) => ({
       ...prev,
-      files: updatedFiles
-    };
-  });
-}
-  
-  const handleChange = (event) => {
-  const { name, type, checked } = event.target;
-  if (type === 'checkbox') {
-    setFormData((prevData) => {
-      
-      if(['single_correct', 'multi_correct', 'subjective'].includes(name)){
-        const newTypeValue = checked
-        ? [...prevData.type, name]
-        : prevData.type.filter((item) => item !== name);
-      return {
-        ...prevData,
-        type: newTypeValue
-      };
-      }else{
-        return {
-          ...prevData,
-          [name]: checked
-        };
-      }
-      
-      
-    });
-  } else {
-    setFormData((prevData) => ({
-      ...prevData,
-      [name]: event.target.value
+      files: prev.files.filter((_, idx) => idx !== index),
     }));
-  }
-};
-
-  const handleShowCustomSettings = () => {
-    setIsRotated(!isRotated);
-    setShowCustomSettings(!showCustomSettings);
   };
 
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    setLoading(true)
-    try{
-    const { total_questions, duration, passing_score, description, useFile } = formData;
-    
-    if(!description){
-      showToast.error('Quiz description is required for creating quizes.')
-      setLoading(false)
-      return
-    }
-    if(description.length < 10){
-      showToast.error('Atleast 10 characters required for quiz description.')
-      setLoading(false)
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (formData.description.trim().length < 3) {
+      showToast.error('Please describe your quiz topic (at least 3 characters).');
+      setStep(1);
       return;
     }
 
-    if (total_questions !== '' && (!Number.isInteger(+total_questions) || +total_questions < 1 || +total_questions > 30)) {
-  showToast.error('Number of questions must be an integer between 1 and 30.');
-  setLoading(false)
-  return;
-}
-    if (duration && (!Number.isInteger(+duration) || +duration < 30 || +duration > 36000)) {
-      showToast.error('Duration must be an integer between 30 and 36000 seconds or null.');
-      setLoading(false)
-      return;
-    }
-    
-    if (passing_score &&  (+passing_score > 100 || +passing_score < 0)) {
-      showToast.error('Passing score must be between 0 and 100 or exactly 0.');
-      setLoading(false)
-      return;
-    }
-    if(!Number.isInteger(+passing_score)){
-        showToast.error('Passing score must be an integer.');
-        setLoading(false)
-      return;
+    setLoading(true);
+    setProgressMsg('Contacting AI provider & building questions...');
+    const timer = setTimeout(() => {
+      setProgressMsg('Still working — trying backup models if primary is busy...');
+    }, 8000);
+
+    try {
+      const fd = new FormData();
+      fd.append('title', formData.title.trim());
+      fd.append('description', formData.description.trim());
+      fd.append('total_questions', String(formData.total_questions));
+      fd.append('visibility', formData.visibility);
+      fd.append('level', formData.level);
+      formData.type.forEach((t) => fd.append('type[]', t));
+      fd.append('category', formData.category);
+      if (formData.duration) fd.append('duration', String(Number(formData.duration) * 60));
+      if (formData.passing_score !== '') fd.append('passing_score', String(formData.passing_score));
+      fd.append('language', formData.language.trim() || 'English');
+      fd.append('shuffle_question', String(formData.shuffle_question));
+      fd.append('shuffle_option', String(formData.shuffle_option));
+      fd.append('theme', formData.theme);
+      formData.files.forEach((f) => fd.append('files[]', f));
+
+      const aiHeaders = await getUserAiRequestHeaders();
+      const res = await fetch('/api/quiz', { method: 'POST', headers: aiHeaders, body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'Failed to generate quiz');
+        return;
       }
-    
-    if(formData.files.length > 0 && parseInt(total_questions) > 10){
-      showToast.error("Max questions limit with file upload is 10 only")
-      setLoading(false)
-      return;
-    }
-    
-    const processedData = {
-      ...formData,
-      files: useFile ? formData.files : [],
-      total_questions: formData.total_questions ? parseInt(+formData.total_questions) : 10,
-      type: formData.type.length == 0 ? ['single_correct'] : formData.type,
-      shuffle_option: formData.type.some(type => ['single_correct', 'multi_correct'].includes(type)) ? formData.shuffle_option : false,
-      theme: formData['theme'] ? formData['theme'] : 'autumn',
-      duration: formData.duration ? +formData.duration : null
-    };
-    
-    console.log(processedData)
-    
-    setLoading(true)
-   axios.post('/api/quiz', processedData, { headers: { 'Content-Type': 'multipart/form-data' } })
-  .then(response => {
-    setLoading(false);
-    showToast.success(response.data.message);
-    if(response.data.success){
-      
-      $.confirm({
-    title: 'Quiz Created!',
-    content: `<p style="padding: 10px; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word;" class="form-control">${response?.data?.message || 'Quiz created'}</p>`,
-    buttons: {
-        edit: {
-            text: 'Edit',
-            btnClass: 'px-2',
-            action: function () {
-                router.push('/dashboard/quiz/'+response.data.data.quizId+'/edit');
-            }
-        },
-        view: {
-            text: 'View',
-            btnClass: 'px-2',
-            action: function () {
-                router.push('/dashboard/quiz/'+response.data.data.quizId+'/view');
-            }
-        },
-        home: {
-            text: 'Home',
-            btnClass: 'px-2',
-            action: function () {
-                router.push('/dashboard');
-            }
-        }
-    },
-    useBootstrap: true,
-    theme: 'supervan'
-});
-      
-      //router.push(`/dashboard/quiz/${response.data.data.quizId}/edit`)
-    }
-  })
-  .catch(error => {
-    console.error(error)
-    setLoading(false);
-    showToast.error(error?.response?.data?.message || error?.message);
-  })
-  .finally(() => {
-    setLoading(false);
-  });
-    }catch(e){
-      setLoading(false)
-      console.error(e)
-      showToast.error(e?.message || e?.response?.data?.message || 'Data posting error')
+
+      showToast.success('Quiz generated!');
+      router.push(`/dashboard/quiz/${data.data.quizId}/edit`);
+    } catch {
+      showToast.error('Network error while generating quiz');
+    } finally {
+      clearTimeout(timer);
+      setLoading(false);
+      setProgressMsg('');
     }
   };
-
-  useEffect(() => {
-    setFormData((prevData) => ({
-      ...prevData,
-      level: 'Medium'
-    }));
-  }, []);
 
   return (
-    <div className='p-4 pt-2'>
-      <form className='mt-1 px-2 flex flex-col justify-center items-center w-full gap-y-3 mb-10' onSubmit={handleSubmit}>
-      <h1 className='font-bold text-primary text-xl px-2 w-full max-w-sm text-start'>Create Quiz</h1>
-        <label className="input input-bordered border-neutral flex items-center gap-2 text-sm w-full max-w-sm mt-1">
-          Title
-          <input
-          type="text"
-          placeholder="Title (Optional)"
-          name="title"
-          className="text-sm "
-          maxLength='250'
-          value={formData.title}
-          onChange={handleChange}
-        />
-        </label>
-
-        <label className="w-full max-w-sm mt-1 relative">
-          <span className="block mb-1.5 text-base-1000 text-sm">Describe your topic (Required)</span>
-          <textarea
-            ref={textareaRef}
-            placeholder="Describe your topic"
-            name='description'
-            className="textarea textarea-primary  textarea-bordered border-neutral w-full h-36 pe-12"
-            value={formData.description}
-            onChange={handleChange}
-            maxLength={maxChars}
-          ></textarea>
-          <div className="absolute right-1.5 bottom-8">
-            <Mic micActive={listening} handleMic={handleMic} />
-          </div>
-          <p className='text-sm text-base-1000'>{remainingChars}/{maxChars} characters remaining</p>
-        </label>
-        
-        <label className="label cursor-pointer gap-6 w-full max-w-sm">
-              <span className="label-text text-base-1000">Include files to generate questions</span>
-              <input
-                type="checkbox"
-                name="useFile"
-                className="toggle toggle-primary"
-                checked={formData.useFile}
-                onChange={handleChange}
-              />
-            </label>
-        
-        {formData.useFile && (
-  <div className='w-full max-w-sm border border-neutral rounded-md p-2'>
-    <input
-      type="file"
-      name='files'
-      className='hidden'
-      ref={fileInputRef}
-      onChange={handleFileChange}
-      multiple
-    />
-    <button type='button' className='btn btn-primary w-full' onClick={handleFileInputButtonClick}>
-      <LuFilePlus2 /> Add File
-    </button>
-    <ul className='mt-3 flex flex-col gap-2'>
-      {formData.files.length === 0 ? (
-        <li className='text-base-1000 text-sm text-center'>No files selected.</li>
-      ) : (
-        formData.files.map((file, index) => (
-          <li key={index} className='text-sm flex flex-col gap-1 border border-neutral px-3 py-1.5 rounded relative'>
-            <span className='overflow-hidden w-full text-ellipsis whitespace-nowrap'>{file.name}</span>
-            <p className='text-xs flex gap-1'>
-              <span className='uppercase'>{file.type.split('/')[1]}</span>
-              <span className='font-black'>·</span>
-              <span>{file.size < 1024 ? `${file.size} B` : file.size < 1024 * 1024 ? `${(file.size / 1024).toFixed(1)} KB` : `${(file.size / (1024 * 1024)).toFixed(1)} MB`}</span>
-            </p>
-            <IoClose
-              className='absolute top-1/2 -translate-y-1/2 right-3 text-error text-xl cursor-pointer'
-              onClick={() => handleFileRemove(index)}
-            />
-          </li>
-        ))
-      )}
-    </ul>
-  </div>
-)}
-
-        <label className="input input-bordered border-neutral flex items-center gap-2 text-sm w-full max-w-sm mt-1">
-          Questions
-          <input
-            type="number"
-            name="total_questions"
-            className="grow text-sm"
-            placeholder="Default 10"
-            title='Number of questions must be between 1 and 30.'
-            value={formData.total_questions}
-            onChange={handleChange}
-          />
-        </label>
-        
-        <label className="input input-bordered border-neutral flex items-center gap-2 pe-0 text-sm w-full max-w-sm mt-2">
-              Visibility
-              <select
-                className="grow select select-neutral select-bordered border-neutral border-r-0 rounded-bl-none rounded-tl-none text-base-1000"
-                name='visibility'
-                value={formData.visibility}
-                onChange={handleChange}
-              >
-                 <option value="public">Public</option>
-                 <option value="private">Private</option>
-              </select>
-            </label>
-        
-
-        <div className="level w-full max-w-sm">
-          <p className='mb-1.5 text-base-1000 text-sm'>Level</p>
-          <div className="join">
-            <input
-              className="join-item btn"
-              type="radio"
-              name="level"
-              value="Easy"
-              aria-label="Easy"
-              checked={formData.level === 'Easy'}
-              onChange={handleChange}
-            />
-            <input
-              className="join-item btn"
-              type="radio"
-              name="level"
-              value="Medium"
-              aria-label="Medium"
-              checked={formData.level === 'Medium'}
-              onChange={handleChange}
-            />
-            <input
-              className="join-item btn"
-              type="radio"
-              name="level"
-              value="Hard"
-              aria-label="Hard"
-              checked={formData.level === 'Hard'}
-              onChange={handleChange}
-            />
-          </div>
+    <main className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold">AI Quiz Studio</h1>
+          <p className="text-sm text-base-content/70">
+            3-step wizard to craft accurate, engaging quizzes
+          </p>
         </div>
 
-        <label className='w-full max-w-sm flex flex-nowrap flex-row justify-between mt-4' onClick={handleShowCustomSettings}>
-          <span className='text-primary text-sm select-none underline'>More Settings</span>
-          <IoMdSettings
-            className={`text-primary text-2xl transition-transform duration-200 ${isRotated ? 'rotate-90 mb-1.5' : ''}`}
-          />
-        </label>
+        <ul className="steps steps-horizontal text-xs">
+          <li className={`step ${step >= 1 ? 'step-primary' : ''}`}>Topic &amp; Files</li>
+          <li className={`step ${step >= 2 ? 'step-primary' : ''}`}>Settings</li>
+          <li className={`step ${step >= 3 ? 'step-primary' : ''}`}>Preview &amp; Generate</li>
+        </ul>
+      </div>
 
-        {showCustomSettings && (
-          <>
-            <div className="type w-full max-w-sm">
-  <p className='mb-1.5 text-base-1000 text-sm'>Type</p>
-  <div className="join">
-    <input
-      className="join-item btn btn-sm text-sm"
-      type="checkbox"
-      name="single_correct"
-      aria-label="Single Correct"
-      checked={formData.type.includes('single_correct')}
-      onChange={handleChange}
-    />
-    <input
-      className="join-item btn btn-sm text-sm"
-      type="checkbox"
-      name="multi_correct"
-      aria-label="Multi Correct"
-      checked={formData.type.includes('multi_correct')}
-      onChange={handleChange}
-    />
-    <input
-      className="join-item btn btn-sm text-sm"
-      type="checkbox"
-      name="subjective"
-      aria-label="Subjective"
-      checked={formData.type.includes('subjective')}
-      onChange={handleChange}
-    />
-  </div>
-</div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        <form
+          onSubmit={handleSubmit}
+          className="lg:col-span-2 card bg-base-100 border border-base-300 rounded-2xl p-6 space-y-5 shadow-sm"
+        >
+          {step === 1 && (
+            <div className="space-y-4">
+              <div className="form-control">
+                <label htmlFor={titleId} className="label py-1">
+                  <span className="label-text font-medium">Quiz Title (optional)</span>
+                </label>
+                <input
+                  id={titleId}
+                  type="text"
+                  maxLength={250}
+                  value={formData.title}
+                  onChange={(e) => handleField('title', e.target.value)}
+                  placeholder="Leave blank to let AI craft a title"
+                  className="input input-bordered w-full"
+                />
+              </div>
 
-            <label className="input input-bordered border-neutral flex items-center gap-2 pe-0 text-sm w-full max-w-sm mt-1">
-              Category
-              <select
-                className="grow select select-neutral select-bordered border-neutral border-r-0 rounded-bl-none rounded-tl-none text-base-1000"
-                name='category'
-                value={formData.category}
-                onChange={handleChange}
-              >
-                <option value="Uncategorised">Uncategorised</option>
-                {categories.map(category => (
-            <option key={category.value} value={category.value}>
-                {category.text}
-            </option>
-        ))}
-              </select>
-            </label>
+              <div className="form-control">
+                <div className="flex items-center justify-between py-1">
+                  <label htmlFor={descId} className="label-text font-medium">
+                    Topic / Prompt / Study Notes *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleToggleMic}
+                    aria-label={listening ? 'Stop voice dictation' : 'Start voice dictation'}
+                    className={`btn btn-xs gap-1 ${listening ? 'btn-error' : 'btn-ghost'}`}
+                  >
+                    {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                    {listening ? 'Stop' : 'Dictate'}
+                  </button>
+                </div>
+                <textarea
+                  id={descId}
+                  rows={5}
+                  maxLength={5000}
+                  value={formData.description}
+                  onChange={(e) => handleField('description', e.target.value)}
+                  placeholder="e.g., Photosynthesis light-dependent reactions and Calvin cycle for high school biology..."
+                  className="textarea textarea-bordered w-full"
+                  required
+                />
+                <span className="text-xs text-base-content/60 text-right mt-1">
+                  {5000 - formData.description.length} characters remaining
+                </span>
+              </div>
 
-            <label className="input input-bordered border-neutral flex items-center gap-2 text-sm w-full max-w-sm mt-1">
-              Duration
-              <input
-                type="number"
-                name="duration"
-                className="grow text-sm "
-                placeholder="Leave empty for unlimited"
-                value={formData.duration}
-                onChange={handleChange}
-              />
-              (in s)
-            </label>
+              <div className="space-y-2">
+                <span className="label-text font-medium block">
+                  Attach Study Materials (optional, max 3 files, 4MB each)
+                </span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*,application/pdf,.txt,.md,.csv"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="btn btn-outline btn-sm gap-2"
+                >
+                  <Upload className="h-4 w-4" /> Upload PDF, Image, or Notes
+                </button>
 
-                <label className="input input-bordered border-neutral flex items-center gap-2 w-full max-w-sm text-sm mt-1">
-                  Passing
+                {formData.files.length > 0 && (
+                  <ul className="flex flex-wrap gap-2 pt-2">
+                    {formData.files.map((f, idx) => (
+                      <li
+                        key={`${f.name}-${idx}`}
+                        className="badge badge-lg gap-2 bg-base-200 border-base-300"
+                      >
+                        <span className="max-w-[160px] truncate text-xs">{f.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeFile(idx)}
+                          aria-label={`Remove ${f.name}`}
+                          className="hover:text-error"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (formData.description.trim().length < 3) {
+                      showToast.error('Please enter a topic description first.');
+                      return;
+                    }
+                    setStep(2);
+                  }}
+                  className="btn btn-primary gap-1"
+                >
+                  Next: Settings <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="form-control">
+                  <label className="label py-1">
+                    <span className="label-text font-medium">Number of Questions (1–30)</span>
+                  </label>
                   <input
                     type="number"
-                    name="passing_score"
-                    className="text-sm w-full "
-                    placeholder="% (Optional)"
-                    value={formData.passing_score}
-                    onChange={handleChange}
+                    min={1}
+                    max={30}
+                    value={formData.total_questions}
+                    onChange={(e) => handleField('total_questions', Number(e.target.value))}
+                    className="input input-bordered w-full"
                   />
+                </div>
+
+                <div className="form-control">
+                  <label className="label py-1">
+                    <span className="label-text font-medium">Difficulty</span>
+                  </label>
+                  <select
+                    value={formData.level}
+                    onChange={(e) => handleField('level', e.target.value)}
+                    className="select select-bordered w-full"
+                  >
+                    <option value="Easy">Easy</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Hard">Hard</option>
+                    <option value="Expert">Expert</option>
+                  </select>
+                </div>
+
+                <div className="form-control">
+                  <label className="label py-1">
+                    <span className="label-text font-medium">Language</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.language}
+                    onChange={(e) => handleField('language', e.target.value)}
+                    placeholder="English, Hindi, Spanish..."
+                    className="input input-bordered w-full"
+                  />
+                </div>
+
+                <div className="form-control">
+                  <label className="label py-1">
+                    <span className="label-text font-medium">Category</span>
+                  </label>
+                  <select
+                    value={formData.category}
+                    onChange={(e) => handleField('category', e.target.value)}
+                    className="select select-bordered w-full"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.text}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-control">
+                  <label className="label py-1">
+                    <span className="label-text font-medium">Time Limit (minutes, optional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={600}
+                    value={formData.duration}
+                    onChange={(e) => handleField('duration', e.target.value)}
+                    placeholder="No limit"
+                    className="input input-bordered w-full"
+                  />
+                </div>
+
+                <div className="form-control">
+                  <label className="label py-1">
+                    <span className="label-text font-medium">Passing Score % (optional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={formData.passing_score}
+                    onChange={(e) => handleField('passing_score', e.target.value)}
+                    placeholder="e.g. 60"
+                    className="input input-bordered w-full"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="label-text font-medium block">Question Types</span>
+                <div className="flex flex-wrap gap-2">
+                  {QUESTION_TYPES.map((qt) => {
+                    const active = formData.type.includes(qt.id);
+                    return (
+                      <button
+                        key={qt.id}
+                        type="button"
+                        onClick={() => toggleType(qt.id)}
+                        className={`btn btn-sm ${active ? 'btn-primary' : 'btn-outline'}`}
+                      >
+                        {qt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                <div className="form-control">
+                  <label className="label py-1">
+                    <span className="label-text font-medium">Visibility</span>
+                  </label>
+                  <select
+                    value={formData.visibility}
+                    onChange={(e) => handleField('visibility', e.target.value)}
+                    className="select select-bordered w-full"
+                  >
+                    <option value="public">Public (anyone with link)</option>
+                    <option value="private">Private (only you)</option>
+                  </select>
+                </div>
+
+                <div className="form-control">
+                  <label className="label py-1">
+                    <span className="label-text font-medium">Quiz Theme</span>
+                  </label>
+                  <select
+                    value={formData.theme}
+                    onChange={(e) => handleField('theme', e.target.value)}
+                    className="select select-bordered w-full capitalize"
+                  >
+                    {THEMES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-6 pt-2">
+                <label className="label cursor-pointer gap-2">
+                  <input
+                    type="checkbox"
+                    checked={formData.shuffle_question}
+                    onChange={(e) => handleField('shuffle_question', e.target.checked)}
+                    className="checkbox checkbox-primary checkbox-sm"
+                  />
+                  <span className="label-text">Shuffle questions</span>
                 </label>
 
-            <label className="input input-bordered border-neutral flex items-center gap-2 pe-0 text-sm w-full max-w-sm mt-1">
-              Language
-              <select
-                className="grow select select-neutral select-bordered border-neutral border-r-0 rounded-bl-none rounded-tl-none text-base-1000"
-                name="language"
-                value={formData.language}
-                onChange={handleChange}
-              >
-                <option value="English">English</option>
-                <option value="Mandarin">Mandarin</option>
-                <option value="Spanish">Spanish</option>
-                <option value="Hindi">Hindi</option>
-                <option value="French">French</option>
-                <option value="Arabic">Arabic</option>
-                <option value="Bengali">Bengali</option>
-                <option value="Portuguese">Portuguese</option>
-                <option value="Russian">Russian</option>
-                <option value="Japanese">Japanese</option>
-                <option value="Punjabi">Punjabi</option>
-                <option value="German">German</option>
-                <option value="Javanese">Javanese</option>
-                <option value="Korean">Korean</option>
-                <option value="Telugu">Telugu</option>
-              </select>
-            </label>
-
-            <label className="label cursor-pointer gap-6 w-full max-w-sm">
-              <span className="label-text text-base-1000">Shuffle Questions</span>
-              <input
-                type="checkbox"
-                name="shuffle_question"
-                className="toggle toggle-primary"
-                checked={formData.shuffle_question}
-                onChange={handleChange}
-              />
-            </label>
-
-            <label className="label cursor-pointer gap-6 w-full max-w-sm">
-              <span className="label-text text-base-1000">Shuffle Options</span>
-              <input
-                type="checkbox"
-                name="shuffle_option"
-                className="toggle toggle-primary"
-                checked={formData.shuffle_option}
-                onChange={handleChange}
-                disabled={!(formData.type.includes('single_correct') || formData.type.includes('multi_correct'))}
-              />
-            </label>
-            <div class="theme w-full max-w-sm">
-            <p className='mb-1.5 text-base-1000 text-sm'>Choose theme</p>
-            <div className='flex flex-row gap-x-4 flex-nowrap overflow-x-scroll w-full rounded-md py-3 px-4 bg-base'>
-            {
-              themes.map((theme, index) => (
-                <label className='flex flex-col justify-center items-center gap-y-3' key={index}>
-                <div className='rounded' data-theme={theme}>
-                <div className='flex justify-between items-center w-auto h-10 px-1.5 gap-x-4'>
-                <p className='text-sm'>{theme}</p>
-                <div className="flex justify-evenly gap-1">
-                  <div className='h-8 w-2 bg-primary rounded-md'></div>
-                  <div className='h-8 w-2 bg-secondary rounded-md'></div>
-                  <div className='h-8 w-2 bg-accent rounded-md'></div>
-                  <div className='h-8 w-2 bg-neutral rounded-md'></div>
-                </div>
-                </div>
-                </div>
-                <input type="radio" value={theme} name="theme" className="radio radio-sm" onChange={handleChange} checked={formData.theme == theme} />
+                <label className="label cursor-pointer gap-2">
+                  <input
+                    type="checkbox"
+                    checked={formData.shuffle_option}
+                    onChange={(e) => handleField('shuffle_option', e.target.checked)}
+                    className="checkbox checkbox-primary checkbox-sm"
+                  />
+                  <span className="label-text">Shuffle options</span>
                 </label>
-              ))
-            }
-            </div>
-            </div>
-          </>
-        )}
+              </div>
 
-        <div className='mx-auto mt-6'>
-          <AiGenerateButton text={`${loading ? 'Creating Quiz' : 'Create Quiz'}`} loading={loading} />
+              <div className="flex justify-between pt-2">
+                <button type="button" onClick={() => setStep(1)} className="btn btn-ghost gap-1">
+                  <ChevronLeft className="h-4 w-4" /> Back
+                </button>
+                <button type="button" onClick={() => setStep(3)} className="btn btn-primary gap-1">
+                  Next: Review <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 text-primary font-semibold">
+                <Settings2 className="h-5 w-5" />
+                <span>Ready to Generate</span>
+              </div>
+
+              <div className="bg-base-200 rounded-xl p-4 space-y-2 text-sm">
+                <p><strong>Title:</strong> {formData.title || 'Auto-generated by AI'}</p>
+                <p><strong>Questions:</strong> {formData.total_questions} ({formData.type.join(', ')})</p>
+                <p><strong>Difficulty &amp; Language:</strong> {formData.level} &bull; {formData.language}</p>
+                <p><strong>Attachments:</strong> {formData.files.length} file(s)</p>
+              </div>
+
+              {loading && (
+                <div className="alert alert-info text-sm" role="status">
+                  <span className="loading loading-spinner loading-sm" />
+                  <span>{progressMsg}</span>
+                </div>
+              )}
+
+              <div className="flex justify-between pt-2">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => setStep(2)}
+                  className="btn btn-ghost gap-1"
+                >
+                  <ChevronLeft className="h-4 w-4" /> Back
+                </button>
+                <button type="submit" disabled={loading} className="btn btn-primary gap-2">
+                  <Sparkles className="h-4 w-4" />
+                  {loading ? 'Generating...' : 'Generate Quiz'}
+                </button>
+              </div>
+            </div>
+          )}
+        </form>
+
+        {/* Live Preview Card */}
+        <div className="space-y-4">
+        <aside
+          data-theme={formData.theme}
+          className="card bg-base-100 border border-base-300 rounded-2xl p-5 shadow-sm space-y-3"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
+            <Eye className="h-4 w-4" /> Live Card Preview
+          </div>
+          <h2 className="text-lg font-bold leading-snug">
+            {formData.title.trim() || 'Your AI Quiz Title'}
+          </h2>
+          <p className="text-xs text-base-content/75 line-clamp-3">
+            {formData.description.trim() || 'Your topic description will guide the AI...'}
+          </p>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <span className="badge badge-primary badge-sm">{formData.level}</span>
+            <span className="badge badge-outline badge-sm">{formData.total_questions} Qs</span>
+            <span className="badge badge-outline badge-sm">{formData.language}</span>
+            <span className="badge badge-secondary badge-sm">{formData.visibility}</span>
+          </div>
+        </aside>
+
+        <ApiKeysPanel compact />
         </div>
-      </form>
-    </div>
+      </div>
+    </main>
   );
 }

@@ -1,36 +1,36 @@
-"use client";
-import { FaGlobe, FaChartPie } from "react-icons/fa6";
-import { FaPlus } from "react-icons/fa6";
-import { MdSchool, MdEdit, MdVisibility, MdBarChart } from 'react-icons/md';
-import { IoLinkOutline } from 'react-icons/io5';
-import { useState, useEffect } from 'react';
-import Link from "next/link";
-import $ from 'jquery';
-import axios from 'axios';
-import showToast from '@/components/showToast'
-import { RiLoader2Fill, RiDeleteBinFill, RiLock2Fill, RiGlobalFill, RiLoader4Line } from "react-icons/ri";
-import { IoMdRefresh } from "react-icons/io";
-import Select from 'react-select';
+'use client';
 
-const useJQueryConfirm = () => {
-  useEffect(() => {
-    const loadJQueryConfirm = async () => {
-      const jQueryConfirm = (await import('jquery-confirm')).default;
-      const jQueryConfirmCss = await import('jquery-confirm/dist/jquery-confirm.min.css');
-    };
-
-    loadJQueryConfirm();
-  }, []);
-};
+import { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  Plus,
+  Trash2,
+  Edit3,
+  Eye,
+  Link2,
+  BarChart3,
+  Globe,
+  Lock,
+  Radio,
+} from 'lucide-react';
+import showToast from '@/components/showToast';
+import { Modal } from '@/components/ui';
 
 export function CreateQuizButton() {
   return (
-    <div className='flex justify-center items-center mt-2'>
-      <Link href="/dashboard/quiz/create" className='border border-[3px] rounded-md w-[125px] md:w-[145px] h-[125px] md:h-[145px] max-w-[125px] md:max-w-[145px] max-h-[125px] md:max-h-[145px] border-base inline-block flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-transparent to-primary-content dark:to-neutral'>
-        <FaPlus className='text-5xl' />
-        <p className='text-base font-bold pt-1.5'>Create Quiz</p>
-      </Link>
-    </div>
+    <Link
+      href="/dashboard/quiz/create"
+      className="card bg-primary text-primary-content rounded-2xl shadow-md hover:shadow-lg transition-shadow p-6 flex flex-row items-center justify-between gap-4 w-full max-w-md"
+    >
+      <div>
+        <h2 className="text-lg font-bold">Create New Quiz</h2>
+        <p className="text-sm opacity-90">Generate with AI from prompts, PDFs, or images</p>
+      </div>
+      <div className="p-3 rounded-xl bg-white/15">
+        <Plus className="h-6 w-6" />
+      </div>
+    </Link>
   );
 }
 
@@ -40,196 +40,203 @@ export function QuizButton({
   visibility,
   createdAt,
   total_questions,
-  response_count,
-  fetchQuizList = () => {}
+  response_count = 0,
+  fetchQuizList = () => {},
 }) {
+  const router = useRouter();
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [currentVisibility, setCurrentVisibility] = useState(visibility);
-  const [isRequesting, setIsRequesting] = useState(false);
-  useJQueryConfirm();
+  const [updatingVis, setUpdatingVis] = useState(false);
+  const [hostingRoom, setHostingRoom] = useState(false);
 
-  const handleDeleteClick = () => {
-    $.confirm({
-      title: 'Delete this quiz?',
-      content: 'This action can\'t be reverted.',
-      theme: 'supervan',
-      animation: 'scale',
-      buttons: {
-        confirm: {
-          text: 'Confirm',
-          action: function () {
-            document.getElementById('deleting').showModal();
-            axios.delete('/api/quiz?id=' + id).then((res) => {
-              showToast.success(res.data.message);
-              if (res.status !== 201) {
-                fetchQuizList();
-              }
-            }).catch(err => showToast.error(err.response?.data?.message || err.message || 'Unable to delete quiz')).finally(() => document.getElementById('deleting').close());
-          },
-        },
-        cancel: {
-          text: 'Cancel',
-          action: function () {
-            console.log('Deletion Canceled!');
-          }
-        }
+  const handleDelete = async () => {
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/quiz?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'Unable to delete quiz');
+        return;
       }
-    });
+      showToast.success(data.message || 'Quiz deleted');
+      setConfirmOpen(false);
+      fetchQuizList();
+    } catch {
+      showToast.error('Network error while deleting quiz');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
-  const handleCopyClick = () => {
-    navigator.clipboard.writeText(`${window.location.origin}/dashboard/quiz/${id}/view`);
-    showToast.success('Quiz link copied to clipboard!');
+  const handleToggleVisibility = async () => {
+    const nextVis = currentVisibility === 'public' ? 'private' : 'public';
+    setUpdatingVis(true);
+    try {
+      const res = await fetch('/api/quiz/patch/visibility', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, visibility: nextVis }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'Unable to update visibility');
+        return;
+      }
+      setCurrentVisibility(nextVis);
+      showToast.success(data.message || `Quiz is now ${nextVis}`);
+    } catch {
+      showToast.error('Network error updating visibility');
+    } finally {
+      setUpdatingVis(false);
+    }
   };
 
-  const handleVisibilityChange = (selectedOption) => {
-    const newVisibility = selectedOption.value;
-    if (newVisibility === currentVisibility) return;
-    const oldVisibility = currentVisibility;
-    setCurrentVisibility(newVisibility);
-    setIsRequesting(true);
-
-    axios.patch('/api/quiz/patch/visibility', { id, visibility: newVisibility })
-      .then(response => {
-        showToast.success(response.data.message);
-      })
-      .catch(error => {
-        setCurrentVisibility(oldVisibility);
-        showToast.error(error.response?.data?.message || error.message || 'Unable to change visibility');
-      })
-      .finally(() => setIsRequesting(false));
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/dashboard/quiz/${id}/view`);
+      showToast.success('Quiz link copied!');
+    } catch {
+      showToast.error('Unable to copy link');
+    }
   };
 
-  const visibilityOptions = [
-    { value: 'public', icon: <FaGlobe className="text-blue-500 text-xl" /> },
-    { value: 'private', icon: <RiLock2Fill className="text-red-500 text-xl" /> }
-  ];
+  const handleHostLive = async () => {
+    setHostingRoom(true);
+    try {
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quizId: id, questionDurationSec: 20 }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.message || 'Unable to create live room');
+        return;
+      }
+      router.push(`/room/${data.room.code}?host=1`);
+    } catch {
+      showToast.error('Network error creating live room');
+    } finally {
+      setHostingRoom(false);
+    }
+  };
 
   return (
     <>
-      <dialog id="deleting" className="modal">
-        <div className="modal-box glass">
-          <h3 className="font-bold text-lg">Deleting...</h3>
-          <div className='flex justify-center mt-3'>
-            <RiLoader2Fill className='text-3xl animate-spin' />
+      <li className="card bg-base-100 border border-base-300 shadow-sm hover:shadow-md transition-shadow rounded-2xl p-5 flex flex-col justify-between gap-4 w-full">
+        <div className="space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <Link
+              href={`/dashboard/quiz/${id}/view`}
+              className="font-bold text-base leading-snug hover:text-primary line-clamp-2"
+            >
+              {title || 'Untitled Quiz'}
+            </Link>
+            <button
+              type="button"
+              onClick={handleToggleVisibility}
+              disabled={updatingVis}
+              aria-label={`Toggle visibility (currently ${currentVisibility})`}
+              className={`badge badge-sm gap-1 shrink-0 cursor-pointer ${
+                currentVisibility === 'public' ? 'badge-secondary' : 'badge-ghost'
+              }`}
+            >
+              {currentVisibility === 'public' ? (
+                <>
+                  <Globe className="h-3 w-3" /> Public
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3 w-3" /> Private
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs text-base-content/70">
+            <span>{total_questions} questions</span>
+            <span>&bull;</span>
+            <span>{response_count} attempts</span>
+            <span>&bull;</span>
+            <span>{createdAt}</span>
           </div>
         </div>
-      </dialog>
-      <li className="flex flex-col gap-3 shadow-md shadow-neutral bg-primary-content px-3 py-4 rounded-md w-full max-w-sm">
-        <div className='flex gap-2 items-center'>
-          <MdSchool className="text-primary text-xl shrink-0 mr-2" />
-          <Link href={`/dashboard/quiz/${id}/view`} className="font-medium text-ellipsis whitespace-nowrap overflow-hidden">
-            {title}
-          </Link>
-        </div>
 
-        <div className="flex items-center justify-center gap-4 mt-2">
-        
-          <button onClick={handleDeleteClick} className="text-red-500 hover:text-red-700 hover:scale-125 transition duration-500 ease-in-out">
-            {isDeleting ? (
-              <RiLoader2Fill className="text-xl animate-spin" />
-            ) : (
-              <RiDeleteBinFill className="text-xl hover:scale-125 transition duration-500 ease-in-out" />
-            )}
-          </button>
-          <Link href={`/dashboard/quiz/${id}/edit`} className="text-primary hover:text-neutral dark:hover:text-neutral-content hover:scale-125 transition duration-500 ease-in-out">
-            <MdEdit className="text-xl" />
-          </Link>
-          <Link href={`/dashboard/quiz/${id}/view`} target="_blank" rel="noopener noreferrer" className="text-primary hover:text-neutral dark:hover:text-neutral-content hover:scale-125 transition duration-200 ease-in-out">
-            <MdVisibility className="text-xl" />
-          </Link>
-          <button onClick={handleCopyClick} className="text-primary hover:text-neutral dark:hover:text-neutral-content hover:scale-125 transition duration-500 ease-in-out">
-            <IoLinkOutline className="text-xl" />
-          </button>
-          <Link href={`/dashboard/quiz/${id}/responses`} className="text-primary hover:text-neutral dark:hover:text-neutral-content hover:scale-125 transition duration-500 ease-in-out">
-            <FaChartPie className="text-xl" />
-          </Link>
-          <div className='relative pe-2'>
-          <Select
-  options={visibilityOptions}
-  value={visibilityOptions.find(option => option.value === currentVisibility)}
-  onChange={handleVisibilityChange}
-  isDisabled={isRequesting}
-  isSearchable={false}
-  isClearable={false}
-  components={{ IndicatorSeparator: () => null }}
-  filterOption={(option) => option.data.value !== currentVisibility}
-  styles={{
-    control: (provided) => ({
-      ...provided,
-      backgroundColor: 'transparent',
-      border: 'none',
-      boxShadow: 'none',
-      '&:hover': {
-        border: 'none',
-      },
-      marginBottom: 0,
-    }),
-    menu: (provided) => ({
-      ...provided,
-      backgroundColor: 'oklch(var(--b1))',
-      marginTop: 0,
-      padding: 0,
-      borderRadius: '4px',
-      boxShadow: '0 2px 6px rgba(0,0,0,0.1)',
-    }),
-    option: (provided, state) => ({
-      ...provided,
-      backgroundColor: 'oklch(var(--b1))',
-      height: '30px',
-      display: 'flex',
-      justifyContent: 'center',
-      alignItems: 'center',
-      padding: '4px auto',
-    }),
-    singleValue: (provided) => ({
-      ...provided,
-      color: '#333',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '4px',
-    }),
-    dropdownIndicator: (provided) => ({
-      ...provided,
-      color: 'hsl(220, 8.9%, 46.1%)',
-      padding: '0',
-      svg: {
-        width: '14px',
-        height: '14px',
-      },
-    }),
-  }}
-  formatOptionLabel={({ icon }) => (
-    <div className="flex items-center justify-center">
-      {icon}
-    </div>
-  )}
-  className="react-select-container"
-  classNamePrefix="react-select"
-/>
-{ isRequesting && <>
-      <p className='w-full h-full bg-black absolute top-0 left-0 mix-blend-saturation blur-lg'></p>
-      <div className='absolute top-0 left-0 w-full h-full'>
-        <div className='flex w-full h-full justify-center items-center'>
-          <span className='loading loading-ring loading-sm'></span>
-        </div>
-      </div>
-      </> }
-        </div>
-        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-base-200">
+          <div className="flex items-center gap-1">
+            <Link
+              href={`/dashboard/quiz/${id}/view`}
+              aria-label={`Take quiz ${title}`}
+              className="btn btn-ghost btn-xs gap-1"
+            >
+              <Eye className="h-3.5 w-3.5" /> Play
+            </Link>
+            <Link
+              href={`/dashboard/quiz/${id}/edit`}
+              aria-label={`Edit quiz ${title}`}
+              className="btn btn-ghost btn-xs gap-1"
+            >
+              <Edit3 className="h-3.5 w-3.5" /> Edit
+            </Link>
+            <Link
+              href={`/dashboard/quiz/${id}/responses`}
+              aria-label={`Analytics for ${title}`}
+              className="btn btn-ghost btn-xs gap-1"
+            >
+              <BarChart3 className="h-3.5 w-3.5" /> Analytics
+            </Link>
+          </div>
 
-        <div className="flex justify-between mt-2 text-sm text-gray-600">
-          <span>Questions: {total_questions}</span>
-          <span>{createdAt}</span>
-          <span className='flex gap-0.5 justify-center items-center'>
-            Responses: {!response_count && response_count !== 0 ? (
-              <IoMdRefresh className="text-sm animate-spin" />
-            ) : (
-              response_count
-            )}
-          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleHostLive}
+              disabled={hostingRoom}
+              aria-label={`Host live room for ${title}`}
+              className="btn btn-secondary btn-xs gap-1"
+            >
+              <Radio className="h-3.5 w-3.5" /> {hostingRoom ? '...' : 'Live'}
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              aria-label={`Copy share link for ${title}`}
+              className="btn btn-ghost btn-xs btn-square"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              aria-label={`Delete quiz ${title}`}
+              className="btn btn-ghost btn-xs btn-square text-error"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </li>
+
+      <Modal open={confirmOpen} onClose={() => setConfirmOpen(false)} title="Delete quiz?">
+        <p className="text-sm text-base-content/80">
+          Are you sure you want to permanently delete <strong>{title}</strong> and all of its
+          participant responses? This cannot be undone.
+        </p>
+        <div className="modal-action">
+          <button type="button" onClick={() => setConfirmOpen(false)} className="btn btn-ghost btn-sm">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={isDeleting}
+            className="btn btn-error btn-sm"
+          >
+            {isDeleting ? 'Deleting...' : 'Delete Quiz'}
+          </button>
+        </div>
+      </Modal>
     </>
   );
 }

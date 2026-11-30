@@ -1,34 +1,91 @@
+'use client';
+
+import { useEffect, useState } from 'react';
 import { signIn } from 'next-auth/react';
-import { FcGoogle } from "react-icons/fc";
-import { FaGithub, FaXTwitter } from "react-icons/fa6";
-import { useSearchParams } from 'next/navigation';
 
-export default function SocialSigninButton({toRedirect}){
-  const searchParams = useSearchParams();
+const GOOGLE_PROVIDER = {
+  id: 'google',
+  name: 'Google',
+  icon: (
+    <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.54-5.17 3.54-8.97Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96h-4.01v3.14C3.515 21.3 7.565 24 12.255 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.535 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62h-4.01a11.99 11.99 0 0 0 0 10.76l4.01-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0 7.565 0 3.515 2.7 1.525 6.62l4.01 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  ),
+};
 
-  const handleSignIn = (provider) => {
-    signIn(provider, {
-      callbackUrl: `/login?target=${toRedirect}`,
-    });
+export default function SocialSigninButton({ callbackUrl = '/dashboard' }) {
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/enabled-providers')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.providers) {
+          setGoogleEnabled(Boolean(data.providers.google));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSignIn = async () => {
+    if (!googleEnabled || pending) return;
+    setPending(true);
+    try {
+      await signIn(GOOGLE_PROVIDER.id, { callbackUrl });
+    } catch {
+      setPending(false);
+    }
   };
 
-  return(
-    <div className='flex flex-row gap-x-3 flex-wrap'>
-        <div className="flex flex-row flex-nowrap gap-3 border-2 border-neutral rounded-full p-3 justify-center items-center">
-          <button type="button" onClick={() => handleSignIn('google')}>
-            <FcGoogle className='text-xl' />
-          </button>
-        </div>
-        <div className="flex flex-row flex-nowrap gap-3 border-2 border-neutral rounded-full p-3 justify-center items-center">
-          <button type="button" onClick={() => handleSignIn('github')}>
-            <FaGithub className='text-base-1000 text-xl' />
-          </button>
-        </div>
-        <div className="flex flex-row flex-nowrap gap-3 border-2 border-neutral rounded-full p-3 justify-center items-center">
-          <button type="button" onClick={() => handleSignIn('twitter')}>
-            <FaXTwitter className='text-base-1000 text-xl' />
-          </button>
-        </div>
+  return (
+    <div className="w-full space-y-2">
+      <button
+        type="button"
+        data-provider="google"
+        aria-label="Continue with Google"
+        disabled={!loaded || !googleEnabled || pending}
+        title={
+          !loaded
+            ? 'Checking availability...'
+            : googleEnabled
+            ? 'Sign in with Google'
+            : 'Google OAuth is not configured on this server'
+        }
+        onClick={handleSignIn}
+        className="btn btn-outline w-full h-11 gap-2.5 font-medium justify-center disabled:bg-base-200 disabled:text-base-content/80 disabled:border-base-300"
+      >
+        {pending ? <span className="loading loading-spinner loading-xs" /> : GOOGLE_PROVIDER.icon}
+        <span>Continue with Google</span>
+      </button>
+      {loaded && !googleEnabled && (
+        <p className="text-xs text-center text-base-content/60">
+          Google sign-in unlocks once GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are configured.
+        </p>
+      )}
     </div>
-  )
+  );
 }

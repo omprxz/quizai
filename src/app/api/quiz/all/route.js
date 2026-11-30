@@ -1,86 +1,60 @@
-import Db from "@/utils/db";
-import Quiz from "@/models/quiz";
-import Response from "@/models/response";
-import jwt from 'jsonwebtoken';
-import { cookies } from 'next/headers';
-import { NextResponse } from "next/server";
+import mongoose from 'mongoose';
+import connectDb from '@/lib/db';
+import Quiz from '@/models/quiz';
+import ResponseModel from '@/models/response';
+import { requireSessionUser } from '@/lib/authSession';
+import { apiSuccess, handleApiError } from '@/lib/errors';
+import logger from '@/lib/logger';
 
 export async function GET(req) {
-  const cookieStore = cookies();
   try {
-    await Db();
+    const sessionUser = await requireSessionUser();
+    await connectDb();
+
     const url = new URL(req.url);
-    const id = url.searchParams.get('id');
-    const filter = url.searchParams.get('filter');
-    
-    const token = cookieStore.get('token')?.value;
-    if (!token) {
-      return NextResponse.json({
-        message: 'AUTH ERR: No Token Provided',
-        success: false
-      }, {
-        status: 403
-      });
-    }
-    
-    let tokenDetails;
-    try {
-      tokenDetails = jwt.verify(token, process.env.JWT_SECRET);
-    } catch (e) {
-      return NextResponse.json({
-        message: 'AUTH ERR: ' + e.message,
-        success: false
-      }, {
-        status: 403
-      });
-    }
-    
-    if(filter == 'response_count'){
-      let quizDetails = await Quiz.find({ userid: tokenDetails.data._id }).sort({ updatedAt: -1 }).select('_id');
-      
-    if (quizDetails.length !== 0) {
-      quizDetails = await Promise.all(
-        quizDetails.map(async (quiz) => {
-          const responseCount = await Response.countDocuments({ quizid: quiz._id });
-          return {
-            ...quiz.toObject(),
-            response_count: responseCount
-          };
-        })
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '24', 10) || 24));
+    const skip = (page - 1) * limit;
+
+    const userObjectId = new mongoose.Types.ObjectId(sessionUser.id);
+    const [quizzes, total] = await Promise.all([
+      Quiz.find({ userid: userObjectId })
+        .sort({ updatedAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .select('-questions')
+        .lean(),
+      Quiz.countDocuments({ userid: userObjectId }),
+    ]);
+
+    if (quizzes.length === 0) {
+      return apiSuccess(
+        { quizzes: [], total: 0, page, limit, hasMore: false },
+        { message: 'No quizzes found' }
       );
-      
-      return NextResponse.json({ quizzes: quizDetails, success: true });
-    } else {
-      return NextResponse.json({
-        message: 'You don\'t have any quiz',
-        success: false
-      }, {
-        status: 404
-      });
-    }
-      
-    }else{
-      let quizDetails = await Quiz.find({ userid: tokenDetails.data._id }).sort({ updatedAt: -1 }).select("-questions");
-      if (quizDetails.length !== 0) {
-      
-      return NextResponse.json({ quizzes: quizDetails, success: true });
-      } else {
-      return NextResponse.json({
-        message: 'You don\'t have any quiz',
-        success: false
-      }, {
-        status: 404
-      });
-    }
     }
 
-  } catch (error) {
-    console.log('Server error:', error);
-    return NextResponse.json({
-      message: 'Server error',
-      success: false
-    }, {
-      status: 500
+    // Single aggregation avoids N+1 Response.countDocuments calls
+    const quizIds = quizzes.map((q) => q._id);
+    const counts = await ResponseModel.aggregate([
+      { $match: { quizid: { $in: quizIds } } },
+      { $group: { _id: '$quizid', count: { $sum: 1 } } },
+    ]);
+    const countMap = new Map(counts.map((c) => [String(c._id), c.count]));
+
+    const enriched = quizzes.map((q) => ({
+      ...q,
+      response_count: countMap.get(String(q._id)) || 0,
+    }));
+
+    return apiSuccess({
+      quizzes: enriched,
+      total,
+      page,
+      limit,
+      hasMore: skip + enriched.length < total,
     });
+  } catch (error) {
+    return handleApiError(error, logger);
   }
 }

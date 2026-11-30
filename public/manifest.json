@@ -1,12 +1,12 @@
 {
   "name": "QuizAI",
   "short_name": "QuizAI",
-  "description": "AI Quiz Generator",
-  "start_url": "/home",
+  "description": "Smart AI Quiz Generator, Study Coach, Live Rooms & Spaced Repetition",
+  "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#000000",
+  "background_color": "#F8FAFC",
+  "theme_color": "#4F46E5",
   "icons": [
     {
       "src": "/favicon-16x16.png",
@@ -19,12 +19,12 @@
       "type": "image/png"
     },
     {
-      "src": "/android-chrome-192x192.png",
+      "src": "/logo192.png",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "/android-chrome-256x256.png",
+      "src": "/logo256.png",
       "sizes": "256x256",
       "type": "image/png"
     }

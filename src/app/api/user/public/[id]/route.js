@@ -1,108 +1,95 @@
-import { NextResponse } from 'next/server';
-import Db from '@/utils/db';
+import mongoose from 'mongoose';
+import connectDb from '@/lib/db';
 import User from '@/models/user';
 import Quiz from '@/models/quiz';
-import Response from '@/models/response';
-import mongoose from 'mongoose';
+import ResponseModel from '@/models/response';
+import { apiError, apiSuccess, handleApiError } from '@/lib/errors';
+import logger from '@/lib/logger';
 
-export async function GET(req, { params }) {
+export async function GET(req, context) {
   try {
-    await Db();
-    const { id } = params;
+    await connectDb();
+    const { id } = await context.params;
 
     if (!id || !mongoose.isValidObjectId(id)) {
-      return NextResponse.json({
-        message: 'Invalid user ID',
-        success: false
-      }, { status: 400 });
+      return apiError('Invalid user ID', { status: 400, code: 'INVALID_ID' });
     }
 
-    // Get basic user information (excluding sensitive fields)
-    const user = await User.findById(id).select('name email createdAt image');
-    
+    const url = new URL(req.url);
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10) || 20));
+    const skip = (page - 1) * limit;
+
+    // Never expose PII (email) on public profiles
+    const user = await User.findById(id)
+      .select('name image level xp streak badges createdAt')
+      .lean();
+
     if (!user) {
-      return NextResponse.json({
-        message: 'User not found',
-        success: false
-      }, { status: 404 });
+      return apiError('User not found', { status: 404, code: 'NOT_FOUND' });
     }
 
-    // Get public quizzes created by the user
-    const quizzes = await Quiz.find({ 
-      userid: id,
-      visibility: 'public'
-    }).select('_id title description category level language total_questions duration passing_score createdAt');
+    const userObjectId = new mongoose.Types.ObjectId(id);
 
-    // Convert user ID to string to ensure proper matching in aggregation
-    const userIdStr = id.toString();
-
-    // Get quiz responses by the user (only public quizzes)
-    // We need to handle string IDs properly for the lookup
-    const responses = await Response.aggregate([
-      { $match: { userid: userIdStr } },
-      {
-        $addFields: {
-          // Convert string quizid to ObjectId for proper lookup
-          quizObjectId: { $toObjectId: "$quizid" }
-        }
-      },
-      {
-        $lookup: {
-          from: 'quizzes',
-          localField: 'quizObjectId',
-          foreignField: '_id',
-          as: 'quizDetails'
-        }
-      },
-      { $unwind: { path: '$quizDetails', preserveNullAndEmptyArrays: true } },
-      {
-        $match: {
-          $or: [
-            { 'quizDetails.visibility': 'public' },
-            { 'quizDetails.visibility': { $exists: false } }
-          ]
-        }
-      },
-      {
-        $project: {
-          _id: 1,
-          quizid: 1,
-          correct: 1,
-          wrong: 1,
-          notAttempted: 1,
-          total_questions: 1,
-          percentage: 1,
-          passing_score: 1,
-          timeTaken: 1,
-          createdAt: 1,
-          title: '$quizDetails.title',
-          quizVisibility: '$quizDetails.visibility'
-        }
-      },
-      { $sort: { createdAt: -1 } }
+    const [quizzes, responses] = await Promise.all([
+      Quiz.find({ userid: userObjectId, visibility: 'public' })
+        .select('_id title description category level language total_questions duration passing_score createdAt')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      ResponseModel.aggregate([
+        { $match: { userid: userObjectId } },
+        {
+          $lookup: {
+            from: 'quizzes',
+            localField: 'quizid',
+            foreignField: '_id',
+            as: 'quizDetails',
+          },
+        },
+        { $unwind: { path: '$quizDetails', preserveNullAndEmptyArrays: false } },
+        { $match: { 'quizDetails.visibility': 'public' } },
+        {
+          $project: {
+            _id: 1,
+            quizid: 1,
+            correct: 1,
+            wrong: 1,
+            notAttempted: 1,
+            total_questions: 1,
+            percentage: 1,
+            passing_score: 1,
+            timeTaken: 1,
+            createdAt: 1,
+            title: '$quizDetails.title',
+            quizVisibility: '$quizDetails.visibility',
+          },
+        },
+        { $sort: { createdAt: -1 } },
+        { $skip: skip },
+        { $limit: limit },
+      ]),
     ]);
 
-    // Calculate stats
-    const totalQuizzes = quizzes.length;
+    const totalQuizzes = await Quiz.countDocuments({
+      userid: userObjectId,
+      visibility: 'public',
+    });
     const totalResponses = responses.length;
-    
-    const passedResponses = responses.filter(response => 
-      response.passing_score !== null ? 
-      response.percentage >= response.passing_score : 
-      response.percentage >= 0
+
+    const passedResponses = responses.filter((r) =>
+      r.passing_score !== null ? r.percentage >= r.passing_score : r.percentage >= 50
     ).length;
-    
     const failedResponses = totalResponses - passedResponses;
-    
     const passedPercentage = totalResponses > 0 ? (passedResponses / totalResponses) * 100 : 0;
     const failedPercentage = totalResponses > 0 ? (failedResponses / totalResponses) * 100 : 0;
+    const avgScore =
+      totalResponses > 0
+        ? responses.reduce((sum, r) => sum + (r.percentage || 0), 0) / totalResponses
+        : 0;
 
-    const avgScore = totalResponses > 0 ? 
-      responses.reduce((sum, response) => sum + response.percentage, 0) / totalResponses : 
-      0;
-
-    return NextResponse.json({
-      success: true,
+    return apiSuccess({
       data: {
         user,
         quizzes,
@@ -114,16 +101,11 @@ export async function GET(req, { params }) {
           failedResponses,
           passedPercentage,
           failedPercentage,
-          avgScore
-        }
-      }
+          avgScore,
+        },
+      },
     });
-    
   } catch (error) {
-    console.error('Error fetching user profile:', error);
-    return NextResponse.json({
-      message: 'Server error',
-      success: false
-    }, { status: 500 });
+    return handleApiError(error, logger);
   }
 }
