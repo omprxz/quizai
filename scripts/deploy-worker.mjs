@@ -206,8 +206,9 @@ async function main() {
 
   // 1. git stash local changes before pulling
   updateStep('git_stash', 'running', 'git_stash');
+  const stashTag = `deploy-${state?.runId || Date.now()}`;
   if (
-    (await runCommand('git', ['stash', 'push', '-u', '-m', `deploy-${runId}`], {
+    (await runCommand('git', ['stash', 'push', '-u', '-m', stashTag], {
       timeoutMs: 30000,
     })) !== 0
   ) {
