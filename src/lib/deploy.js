@@ -57,7 +57,7 @@ function isPidAlive(pid) {
 
 export function readDeployState(rootDir = process.cwd()) {
   const { stateFile } = getDeployPaths(rootDir);
-  if (!fs.existsSync(stateFile)) {
+  if (!fs.existsSync(/*turbopackIgnore: true*/ stateFile)) {
     return {
       status: 'idle',
       runId: null,
@@ -73,7 +73,7 @@ export function readDeployState(rootDir = process.cwd()) {
   }
 
   try {
-    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    const state = JSON.parse(fs.readFileSync(/*turbopackIgnore: true*/ stateFile, 'utf8'));
     if (state.status === 'running') {
       const startedMs = state.startedAt ? new Date(state.startedAt).getTime() : 0;
       const pastGrace = !startedMs || Date.now() - startedMs > STARTUP_GRACE_MS;
@@ -111,9 +111,9 @@ export function readDeployState(rootDir = process.cwd()) {
 
 export function readDeployLogs(rootDir = process.cwd(), maxLines = 300) {
   const { logFile } = getDeployPaths(rootDir);
-  if (!fs.existsSync(logFile)) return '';
+  if (!fs.existsSync(/*turbopackIgnore: true*/ logFile)) return '';
   try {
-    const raw = fs.readFileSync(logFile, 'utf8');
+    const raw = fs.readFileSync(/*turbopackIgnore: true*/ logFile, 'utf8');
     const lines = raw.split(/\r?\n/);
     if (lines.length <= maxLines) return raw;
     return lines.slice(-maxLines).join('\n');
@@ -179,7 +179,7 @@ export function startDeployment(mode, rootDir = process.cwd()) {
   fs.writeFileSync(stateFile, JSON.stringify(initialState, null, 2), 'utf8');
 
   const workerPath = path.join(rootDir, 'scripts', 'deploy-worker.mjs');
-  const outFd = fs.openSync(logFile, 'a');
+  const outFd = fs.openSync(/*turbopackIgnore: true*/ logFile, 'a');
   const workerEnv = buildWorkerEnv();
 
   try {

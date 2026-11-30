@@ -224,12 +224,16 @@ async function main() {
   }
   updateStep('git_pull', 'done', modeArg === 'full' ? 'npm_install' : 'npm_build');
 
-  // 2. Full Deploy: npm install -> auto-retry with npm install --force if it fails
+  // 3. Full Deploy: npm install -> auto-retry with npm install --force if it fails
   if (modeArg === 'full') {
-    const installCode = await runCommand(npmCmd, ['install'], { timeoutMs: 300000 });
+    const installCode = await runCommand(npmCmd, ['install', '--include=dev'], {
+      timeoutMs: 300000,
+    });
     if (installCode !== 0) {
       appendLog('npm install failed; retrying with npm install --force...');
-      const forceCode = await runCommand(npmCmd, ['install', '--force'], { timeoutMs: 300000 });
+      const forceCode = await runCommand(npmCmd, ['install', '--force', '--include=dev'], {
+        timeoutMs: 300000,
+      });
       if (forceCode !== 0) {
         failRun('npm_install', 'npm install and npm install --force both failed.');
         process.exit(1);
