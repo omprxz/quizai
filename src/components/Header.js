@@ -65,7 +65,7 @@ export default function Header() {
     document.documentElement.setAttribute('data-theme', next);
   };
 
-  if (pathname === '/' || pathname.startsWith('/room/')) {
+  if (pathname === '/' || pathname.startsWith('/room/') || pathname.startsWith('/webhooks')) {
     return null;
   }
 
