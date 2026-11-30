@@ -38,20 +38,21 @@ export async function POST(req) {
     }
 
     await connectDb();
+    const requireVerification = process.env.REQUIRE_EMAIL_VERIFICATION !== 'false';
     const existingUser = await User.findOne({ email }).select('_id');
     if (existingUser) {
       // Generic response avoids enumerating whether an email is registered
       return apiSuccess(
-        { verificationRequired: true },
+        { verificationRequired: requireVerification },
         {
-          message:
-            'Registration received. If this email is new, check your inbox for a verification link.',
+          message: requireVerification
+            ? 'Registration received. If this email is new, check your inbox for a verification link.'
+            : 'Registration received. If this email is new, your account is ready — you can sign in now.',
           status: 201,
         }
       );
     }
 
-    const requireVerification = process.env.REQUIRE_EMAIL_VERIFICATION !== 'false';
     const hashedPassword = await bcrypt.hash(password, 12);
     await User.create({
       name,
