@@ -1,4 +1,5 @@
 import { GoogleGenAI, HarmCategory, HarmBlockThreshold } from '@google/genai';
+import { parseApiKeyPool } from '../config.js';
 import {
   AiEmptyResponseError,
   AiModelUnsupportedError,
@@ -70,7 +71,11 @@ export async function generateWithGemini({
   maxOutputTokens = 8192,
   signal,
 }) {
-  const apiKey = (overrideApiKey || process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = (
+    overrideApiKey ||
+    parseApiKeyPool(process.env.GEMINI_API_KEY)[0] ||
+    ''
+  ).trim();
   if (!apiKey) {
     throw new AiProviderAuthError('GEMINI_API_KEY is not configured', {
       provider: 'gemini',

@@ -155,8 +155,7 @@ describe('AI Fallback Chain Engine', () => {
       validateFn: (o) => validateQuizPayload(o, { expectedCount: 1 }),
       envSource: {
         ...baseEnv,
-        OPENROUTER_API_KEYS: '["k1","k2"]',
-        OPENROUTER_API_KEY: '',
+        OPENROUTER_API_KEY: '["k1","k2"]',
       },
       providersOverride: {
         openrouter: {
@@ -182,7 +181,7 @@ describe('AI Fallback Chain Engine', () => {
       userKeys: { openrouter: 'byok-secret-key' },
       envSource: {
         ...baseEnv,
-        OPENROUTER_API_KEYS: '["k1","k2"]',
+        OPENROUTER_API_KEY: '["k1","k2"]',
       },
       providersOverride: {
         openrouter: {

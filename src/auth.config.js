@@ -18,10 +18,7 @@ export function isAuthPage(pathname) {
  * Edge-safe Auth.js config (no Mongoose / Node-only modules).
  */
 export const authConfig = {
-  secret:
-    process.env.AUTH_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    process.env.JWT_SECRET,
+  secret: process.env.AUTH_SECRET,
   trustHost: true,
   session: {
     strategy: 'jwt',

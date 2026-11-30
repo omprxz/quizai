@@ -23,7 +23,7 @@ const securityHeaders = [
       "connect-src 'self' https://openrouter.ai https://generativelanguage.googleapis.com https://vitals.vercel-insights.com",
       "frame-ancestors 'self'",
       "base-uri 'self'",
-      "form-action 'self' https://github.com https://www.facebook.com https://x.com https://accounts.google.com",
+      "form-action 'self' https://accounts.google.com",
     ].join('; '),
   },
 ];
@@ -35,9 +35,6 @@ const nextConfig = {
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
-      { protocol: 'https', hostname: 'avatars.githubusercontent.com' },
-      { protocol: 'https', hostname: 'pbs.twimg.com' },
-      { protocol: 'https', hostname: 'platform-lookaside.fbsbx.com' },
     ],
   },
   async headers() {

@@ -29,7 +29,7 @@ flowchart LR
 1. **Multi-Provider AI Quiz Studio & BYOK Keys**
    - Generate quizzes from text prompts, uploaded PDFs (`unpdf` fallback + native multimodal), or images/screenshots.
    - Add targeted questions to existing quizzes via AI (`POST /api/quiz/edit/add/questions`).
-   - Ordered priority fallback chain (`AI_MODELS`) across **OpenRouter** (`:free` + paid models) and **Google Gemini** (`@google/genai`), with automatic retries, exponential backoff + jitter, circuit breaker cooldowns, capability tracking, and **random multi-key rotation** (`OPENROUTER_API_KEYS`, `GEMINI_API_KEYS`).
+   - Ordered priority fallback chain (`AI_MODELS`) across **OpenRouter** (`:free` + paid models) and **Google Gemini** (`@google/genai`), with automatic retries, exponential backoff + jitter, circuit breaker cooldowns, capability tracking, and **random multi-key rotation** directly inside `OPENROUTER_API_KEY` and `GEMINI_API_KEY` (each accepts a single key, comma-separated list, or JSON array).
    - **Browser BYOK (Bring Your Own Key)**: Users can save their own OpenRouter (`https://openrouter.ai/keys`) and Google Gemini (`https://aistudio.google.com/apikey`) keys encrypted in-browser via Web Crypto AES-GCM (`src/lib/browserCrypto.js`). When configured, requests use the user's key; otherwise, the server falls back to rotated environment keys.
 
 2. **AI Study Coach & One-Click Revision Quizzes**
@@ -80,17 +80,17 @@ Copy `.env.example` to `.env.local` and fill in your secrets:
 cp .env.example .env.local
 ```
 
-Key environment groups:
-- **App URLs**: `NEXT_PUBLIC_APP_URL`, `NEXTAUTH_URL` (`http://localhost:3000` locally, `https://quizai-eta.vercel.app` in production)
+Key environment groups (single canonical variable per setting):
+- **App URL**: `NEXT_PUBLIC_APP_URL` (`http://localhost:3000` locally, `https://quizai-eta.vercel.app` in production)
 - **Database**: `MONGODB_URI`
-- **Auth Secret**: `AUTH_SECRET` (generate with `openssl rand -base64 32`; `NEXTAUTH_SECRET` supported as alias)
+- **Auth Secret**: `AUTH_SECRET` (generate with `openssl rand -base64 32`)
 - **Email Verification**: `REQUIRE_EMAIL_VERIFICATION=true` + `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
 - **AI Configuration**:
   - `AI_DEFAULT_PROVIDER=openrouter` (`openrouter` or `gemini`)
   - `AI_MODELS`: comma-separated or JSON array ordered priority chain, e.g.
-    `openrouter:nvidia/nemotron-3.5-super-vl:free,openrouter:google/gemma-4-31b-it:free,openrouter:google/gemini-4-hydrogen,gemini:gemini-2.5-flash`
-  - `OPENROUTER_API_KEYS` / `OPENROUTER_API_KEY`: comma-separated or JSON array of OpenRouter keys (randomly rotated per request with automatic failover)
-  - `GEMINI_API_KEYS` / `GEMINI_API_KEY`: comma-separated or JSON array of Gemini keys (randomly rotated per request)
+    `openrouter:nvidia/nemotron-3.5-super-vl:free,openrouter:google/gemma-4-31b-it:free,openrouter:google/gemini-4-hydrogen,gemini:gemini-3.5-flash`
+  - `OPENROUTER_API_KEY`: single key, comma-separated list, or JSON array (randomly rotated per request with automatic failover)
+  - `GEMINI_API_KEY`: single key, comma-separated list, or JSON array (randomly rotated per request)
   - Tuning knobs: `AI_TEMPERATURE=0.4`, `AI_MAX_OUTPUT_TOKENS=8192`, `AI_REQUEST_TIMEOUT_MS=45000`, `AI_MAX_RETRIES_PER_MODEL=2`, `AI_COOLDOWN_SECONDS=120`
 
 ### 3. Migrate Existing Data (if upgrading from QuizAI < v6.0)
@@ -112,30 +112,16 @@ npm run dev
 
 ---
 
-## OAuth Provider Setup Guide
+## OAuth Provider Setup Guide (Google + Email/Password)
 
-Each OAuth provider activates automatically **only when both its `CLIENT_ID` and `CLIENT_SECRET` are set**. Missing provider credentials will never crash the app. Account auto-linking happens **only when the provider confirms a verified email**.
+Authentication supports **Email + Password (Credentials)** and **Google OAuth**. Google activates automatically **only when both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set**. Missing credentials will never crash the app. Account auto-linking happens **only when Google confirms a verified email** (`email_verified === true`).
 
 | Provider | Developer Portal | Localhost Callback URL | Production Vercel Callback URL |
 |----------|------------------|------------------------|--------------------------------|
-| **GitHub** | GitHub Settings → Developer settings → OAuth Apps | `http://localhost:3000/api/auth/callback/github` | `https://quizai-eta.vercel.app/api/auth/callback/github` |
-| **Facebook** | Meta for Developers → App → Facebook Login → Settings | `http://localhost:3000/api/auth/callback/facebook` | `https://quizai-eta.vercel.app/api/auth/callback/facebook` |
-| **Twitter / X** | X Developer Portal → App → User authentication settings (OAuth 2.0) | `http://localhost:3000/api/auth/callback/twitter` | `https://quizai-eta.vercel.app/api/auth/callback/twitter` |
-| **Google** *(optional)* | Google Cloud Console → APIs & Services → Credentials | `http://localhost:3000/api/auth/callback/google` | `https://quizai-eta.vercel.app/api/auth/callback/google` |
-
-Notes per provider:
-- **GitHub**: QuizAI fetches `/user/emails` to require a verified email before auto-linking an existing account.
-- **Facebook**: Enable Email permission in App Review / Login settings and add both localhost + Vercel domains to Valid OAuth Redirect URIs.
-- **Twitter / X**: Select **Confidential client (Web App)** OAuth 2.0. Note that X OAuth 2.0 often omits verified email addresses; when `email` is unavailable or unverified, QuizAI creates an isolated OAuth identity rather than linking by email.
+| **Google** | Google Cloud Console → APIs & Services → Credentials | `http://localhost:3000/api/auth/callback/google` | `https://quizai-eta.vercel.app/api/auth/callback/google` |
 
 Env vars:
 ```env
-GITHUB_CLIENT_ID=
-GITHUB_CLIENT_SECRET=
-FACEBOOK_CLIENT_ID=
-FACEBOOK_CLIENT_SECRET=
-TWITTER_CLIENT_ID=
-TWITTER_CLIENT_SECRET=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 ```
@@ -175,7 +161,7 @@ GOOGLE_CLIENT_SECRET=
 ## Deploying to Vercel
 
 1. Push branch `feat/production-upgrade` (or merge to `main`) and import in Vercel.
-2. Set all required environment variables from `.env.example` in **Vercel Project Settings → Environment Variables** (`AUTH_SECRET`, `MONGODB_URI`, `NEXT_PUBLIC_APP_URL=https://quizai-eta.vercel.app`, `NEXTAUTH_URL=https://quizai-eta.vercel.app`, AI keys/models, SMTP, OAuth credentials, and optional Upstash Redis / Sentry DSN).
+2. Set all required environment variables from `.env.example` in **Vercel Project Settings → Environment Variables** (`AUTH_SECRET`, `MONGODB_URI`, `NEXT_PUBLIC_APP_URL=https://quizai-eta.vercel.app`, AI keys/models, SMTP, OAuth credentials, and optional Upstash Redis / Sentry DSN).
 3. Run `npm run migrate` once against your production MongoDB URI before serving traffic on v6.0.0.
 4. `vercel.json` configures `bom1` region, `60s` timeout / `1024MB` memory for AI quiz routes, and `30s` / `512MB` for live room SSE routes.
 

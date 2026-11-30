@@ -1,8 +1,5 @@
 import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
-import GitHub from 'next-auth/providers/github';
-import Facebook from 'next-auth/providers/facebook';
-import Twitter from 'next-auth/providers/twitter';
 import Google from 'next-auth/providers/google';
 import bcrypt from 'bcryptjs';
 import { authConfig } from '@/auth.config';
@@ -20,66 +17,6 @@ class EmailUnverifiedError extends CredentialsSignin {
 function buildProviders() {
   const env = getEnv();
   const providers = [];
-
-  if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
-    providers.push(
-      GitHub({
-        clientId: env.GITHUB_CLIENT_ID,
-        clientSecret: env.GITHUB_CLIENT_SECRET,
-        userinfo: {
-          url: 'https://api.github.com/user',
-          async request({ tokens }) {
-            const profile = await fetch('https://api.github.com/user', {
-              headers: {
-                Authorization: `Bearer ${tokens.access_token}`,
-                'User-Agent': 'quizai-authjs',
-              },
-            }).then((r) => r.json());
-
-            const emailsRes = await fetch('https://api.github.com/user/emails', {
-              headers: {
-                Authorization: `Bearer ${tokens.access_token}`,
-                'User-Agent': 'quizai-authjs',
-              },
-            });
-            if (emailsRes.ok) {
-              const emails = await emailsRes.json();
-              if (Array.isArray(emails)) {
-                const verifiedPrimary =
-                  emails.find((e) => e.primary && e.verified) ||
-                  emails.find((e) => e.verified);
-                if (verifiedPrimary) {
-                  profile.email = verifiedPrimary.email;
-                  profile.email_verified = true;
-                } else {
-                  profile.email_verified = false;
-                }
-              }
-            }
-            return profile;
-          },
-        },
-      })
-    );
-  }
-
-  if (env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET) {
-    providers.push(
-      Facebook({
-        clientId: env.FACEBOOK_CLIENT_ID,
-        clientSecret: env.FACEBOOK_CLIENT_SECRET,
-      })
-    );
-  }
-
-  if (env.TWITTER_CLIENT_ID && env.TWITTER_CLIENT_SECRET) {
-    providers.push(
-      Twitter({
-        clientId: env.TWITTER_CLIENT_ID,
-        clientSecret: env.TWITTER_CLIENT_SECRET,
-      })
-    );
-  }
 
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
     providers.push(

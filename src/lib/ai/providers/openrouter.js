@@ -1,3 +1,4 @@
+import { parseApiKeyPool } from '../config.js';
 import {
   AiEmptyResponseError,
   AiModelUnsupportedError,
@@ -95,7 +96,7 @@ async function callOpenRouterOnce({
   responseFormat,
   signal,
 }) {
-  const referer = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
+  const referer = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
   const body = {
     model,
     messages,
@@ -187,7 +188,11 @@ export async function generateWithOpenRouter({
   maxOutputTokens = 8192,
   signal,
 }) {
-  const apiKey = (overrideApiKey || process.env.OPENROUTER_API_KEY || '').trim();
+  const apiKey = (
+    overrideApiKey ||
+    parseApiKeyPool(process.env.OPENROUTER_API_KEY)[0] ||
+    ''
+  ).trim();
   if (!apiKey) {
     throw new AiProviderAuthError('OPENROUTER_API_KEY is not configured', {
       provider: 'openrouter',

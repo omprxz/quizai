@@ -98,11 +98,11 @@ export function getProviderKeyPools(envSource = process.env, userKeys = null) {
 
   const geminiPool = userGemini
     ? [userGemini]
-    : parseApiKeyPool(envSource.GEMINI_API_KEYS, envSource.GEMINI_API_KEY, envSource.GEMINI_APIS);
+    : parseApiKeyPool(envSource.GEMINI_API_KEY);
 
   const openrouterPool = userOpenRouter
     ? [userOpenRouter]
-    : parseApiKeyPool(envSource.OPENROUTER_API_KEYS, envSource.OPENROUTER_API_KEY);
+    : parseApiKeyPool(envSource.OPENROUTER_API_KEY);
 
   return {
     gemini: geminiPool,
@@ -262,7 +262,7 @@ export function resolveAiConfig(
 
   if (!allowEmpty && activeChain.length === 0) {
     throw new AiConfigError(
-      'No configured AI models have an active API key. Add your own key in Settings or set OPENROUTER_API_KEYS / GEMINI_API_KEYS.'
+      'No configured AI models have an active API key. Add your own key in Settings or set OPENROUTER_API_KEY / GEMINI_API_KEY.'
     );
   }
 

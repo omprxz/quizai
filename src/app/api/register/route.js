@@ -9,7 +9,7 @@ import { generateOpaqueToken } from '@/lib/tokens';
 import { sendMail } from '@/lib/mailer';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { verifyCsrfOrigin } from '@/lib/csrf';
-import { getEnv } from '@/lib/env';
+import { getRequestOrigin } from '@/lib/env';
 import logger from '@/lib/logger';
 
 export async function POST(req) {
@@ -68,8 +68,8 @@ export async function POST(req) {
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
 
-    const env = getEnv();
-    const verifyUrl = `${env.NEXT_PUBLIC_APP_URL}/verify-email?token=${encodeURIComponent(
+    const baseUrl = getRequestOrigin(req);
+    const verifyUrl = `${baseUrl}/verify-email?token=${encodeURIComponent(
       raw
     )}&email=${encodeURIComponent(email)}`;
 

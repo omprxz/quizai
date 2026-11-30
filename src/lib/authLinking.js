@@ -10,10 +10,6 @@ export function isProviderEmailVerified(provider, profile) {
   if (provider === 'google') {
     return profile.email_verified === true;
   }
-  if (provider === 'github') {
-    return profile.email_verified === true;
-  }
-  // Facebook and Twitter/X do not guarantee an email_verified claim in default profiles
   return profile.email_verified === true;
 }
 

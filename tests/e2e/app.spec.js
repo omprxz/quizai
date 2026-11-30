@@ -40,19 +40,16 @@ test.describe('QuizAI End-to-End & Console-Clean Suite', () => {
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
-          providers: { github: true, facebook: true, twitter: true, google: true },
+          providers: { google: true },
         }),
       });
     });
 
     await page.goto('/login');
-    await expect(page.locator('button[data-provider="github"]')).toBeEnabled();
-    await expect(page.locator('button[data-provider="facebook"]')).toBeEnabled();
-    await expect(page.locator('button[data-provider="twitter"]')).toBeEnabled();
     await expect(page.locator('button[data-provider="google"]')).toBeEnabled();
 
-    // Mock NextAuth CSRF + provider signin redirect
-    await page.route('**/api/auth/signin/github**', async (route) => {
+    // Mock NextAuth CSRF + Google signin redirect
+    await page.route('**/api/auth/signin/google**', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -60,7 +57,7 @@ test.describe('QuizAI End-to-End & Console-Clean Suite', () => {
       });
     });
 
-    await page.locator('button[data-provider="github"]').click();
+    await page.locator('button[data-provider="google"]').click();
     expect(issues).toEqual([]);
   });
 

@@ -24,8 +24,7 @@ describe('OAuth Account Linking & Verification Rules', () => {
   it('checks provider email verification flags safely', () => {
     expect(isProviderEmailVerified('google', { email_verified: true })).toBe(true);
     expect(isProviderEmailVerified('google', { email_verified: false })).toBe(false);
-    expect(isProviderEmailVerified('facebook', { email: 'a@b.com' })).toBe(false);
-    expect(isProviderEmailVerified('github', { email_verified: true })).toBe(true);
+    expect(isProviderEmailVerified('google', { email: 'a@b.com' })).toBe(false);
   });
 
   it('auto-links verified OAuth login to existing user', async () => {
@@ -36,17 +35,17 @@ describe('OAuth Account Linking & Verification Rules', () => {
     });
 
     const res = await resolveOAuthSignIn({
-      provider: 'github',
-      providerAccountId: 'gh-123',
+      provider: 'google',
+      providerAccountId: 'google-123',
       email: 'ADA@example.com',
       emailVerified: true,
       name: 'Ada Lovelace',
-      image: 'https://avatars.githubusercontent.com/u/1',
+      image: 'https://lh3.googleusercontent.com/a/example',
     });
 
     expect(res.ok).toBe(true);
     expect(String(res.user._id)).toBe(String(existing._id));
-    expect(res.user.oauthAccounts[0].provider).toBe('github');
+    expect(res.user.oauthAccounts[0].provider).toBe('google');
   });
 
   it('blocks auto-linking when OAuth email is NOT verified (account takeover prevention)', async () => {
@@ -57,8 +56,8 @@ describe('OAuth Account Linking & Verification Rules', () => {
     });
 
     const res = await resolveOAuthSignIn({
-      provider: 'facebook',
-      providerAccountId: 'fb-999',
+      provider: 'google',
+      providerAccountId: 'google-999',
       email: 'victim@example.com',
       emailVerified: false,
       name: 'Attacker',
@@ -68,23 +67,23 @@ describe('OAuth Account Linking & Verification Rules', () => {
     expect(res.reason).toBe('UNVERIFIED_EMAIL_CONFLICT');
   });
 
-  it('creates and re-matches Twitter OAuth account without email', async () => {
+  it('creates and re-matches an OAuth account without email safely', async () => {
     const first = await resolveOAuthSignIn({
-      provider: 'twitter',
-      providerAccountId: 'tw-42',
+      provider: 'google',
+      providerAccountId: 'google-42',
       email: null,
       emailVerified: false,
-      name: 'X Learner',
+      name: 'Google Learner',
     });
     expect(first.ok).toBe(true);
     expect(first.created).toBe(true);
 
     const second = await resolveOAuthSignIn({
-      provider: 'twitter',
-      providerAccountId: 'tw-42',
+      provider: 'google',
+      providerAccountId: 'google-42',
       email: null,
       emailVerified: false,
-      name: 'X Learner',
+      name: 'Google Learner',
     });
     expect(second.ok).toBe(true);
     expect(String(second.user._id)).toBe(String(first.user._id));

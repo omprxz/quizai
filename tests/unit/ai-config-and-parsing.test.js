@@ -72,13 +72,13 @@ describe('AI Env Configuration & Prefix Parsing', () => {
     ]);
   });
 
-  it('parses OPENROUTER_API_KEYS and GEMINI_API_KEYS arrays and supports BYOK userKeys override', () => {
+  it('parses OPENROUTER_API_KEY and GEMINI_API_KEY arrays and supports BYOK userKeys override', () => {
     const cfg = resolveAiConfig(
       {
         AI_DEFAULT_PROVIDER: 'openrouter',
         AI_MODELS: 'openrouter:m1:free,gemini:g1',
-        OPENROUTER_API_KEYS: '["or-k1","or-k2","or-k1"]',
-        GEMINI_API_KEYS: 'gem-k1, gem-k2',
+        OPENROUTER_API_KEY: '["or-k1","or-k2","or-k1"]',
+        GEMINI_API_KEY: 'gem-k1, gem-k2',
       },
       { logMissing: false }
     );
