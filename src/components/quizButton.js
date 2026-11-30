@@ -196,7 +196,7 @@ export function QuizButton({
               aria-label={`Host live room for ${title}`}
               className="btn btn-secondary btn-xs gap-1"
             >
-              <Radio className="h-3.5 w-3.5" /> {hostingRoom ? '...' : 'Live'}
+              <Radio className="h-3.5 w-3.5" /> {hostingRoom ? '...' : 'Host'}
             </button>
             <button
               type="button"
