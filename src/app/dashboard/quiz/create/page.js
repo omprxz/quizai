@@ -12,7 +12,7 @@ import {
   ChevronLeft,
   Settings2,
   Eye,
-  Youtube,
+  PlayCircle,
   Globe,
   FileText,
   Link2,
@@ -367,7 +367,7 @@ export default function CreateQuizPage() {
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           {ctx.type === 'youtube' ? (
-                            <Youtube className="h-4 w-4 text-error shrink-0" />
+                            <PlayCircle className="h-4 w-4 text-error shrink-0" />
                           ) : ctx.type === 'web_url' ? (
                             <Globe className="h-4 w-4 text-info shrink-0" />
                           ) : ctx.type === 'text' || ctx.type === 'markdown' ? (

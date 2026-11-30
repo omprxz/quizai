@@ -45,12 +45,14 @@ describe('Deploy Auth & Runner Safety', () => {
 
   it('defines strict whitelisted Quick and Full deploy modes and prevents concurrent deploys', () => {
     expect(DEPLOY_MODES.quick.steps.map((s) => s.id)).toEqual([
+      'git_stash',
       'git_pull',
       'npm_build',
       'pm2_save',
       'pm2_restart',
     ]);
     expect(DEPLOY_MODES.full.steps.map((s) => s.id)).toEqual([
+      'git_stash',
       'git_pull',
       'npm_install',
       'npm_build',

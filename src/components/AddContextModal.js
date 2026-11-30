@@ -4,7 +4,7 @@ import { useState, useRef } from 'react';
 import {
   X,
   Upload,
-  Youtube,
+  PlayCircle,
   Globe,
   FileText,
   Link2,
@@ -237,7 +237,7 @@ export default function AddContextModal({
         <div className="px-5 pt-3 border-b border-base-300 flex flex-wrap gap-1.5 pb-3 bg-base-200/40">
           {[
             { id: 'upload', label: 'Upload Files', icon: Upload },
-            { id: 'youtube', label: 'YouTube URL', icon: Youtube },
+            { id: 'youtube', label: 'YouTube URL', icon: PlayCircle },
             { id: 'web', label: 'Website / Blog', icon: Globe },
             { id: 'media_url', label: 'Media / File URL', icon: Link2 },
             { id: 'notes', label: 'Text / Markdown', icon: FileText },
@@ -559,7 +559,7 @@ export default function AddContextModal({
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       {ctx.type === 'youtube' ? (
-                        <Youtube className="h-4 w-4 text-error shrink-0" />
+                        <PlayCircle className="h-4 w-4 text-error shrink-0" />
                       ) : ctx.type === 'web_url' ? (
                         <Globe className="h-4 w-4 text-info shrink-0" />
                       ) : ctx.type === 'text' || ctx.type === 'markdown' ? (

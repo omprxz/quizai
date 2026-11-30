@@ -8,6 +8,7 @@ export const DEPLOY_MODES = {
     id: 'quick',
     label: 'Quick Deploy',
     steps: [
+      { id: 'git_stash', label: 'git stash' },
       { id: 'git_pull', label: 'git pull origin main' },
       { id: 'npm_build', label: 'npm run build' },
       { id: 'pm2_save', label: 'pm2 save' },
@@ -18,6 +19,7 @@ export const DEPLOY_MODES = {
     id: 'full',
     label: 'Full Deploy',
     steps: [
+      { id: 'git_stash', label: 'git stash' },
       { id: 'git_pull', label: 'git pull origin main' },
       { id: 'npm_install', label: 'npm install (retry --force on failure)' },
       { id: 'npm_build', label: 'npm run build' },

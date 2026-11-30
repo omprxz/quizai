@@ -24,6 +24,7 @@ const DEPLOY_DESCRIPTIONS = {
     title: 'Quick Deploy',
     subtitle: 'Code & static/UI changes without reinstalling packages',
     steps: [
+      'git stash',
       'git pull origin main',
       'npm run build',
       'pm2 restart quizai --update-env',
@@ -34,6 +35,7 @@ const DEPLOY_DESCRIPTIONS = {
     title: 'Full Deploy',
     subtitle: 'Includes npm install (auto-retries with --force if install fails)',
     steps: [
+      'git stash',
       'git pull origin main',
       'npm install (auto-retry npm install --force)',
       'npm run build',

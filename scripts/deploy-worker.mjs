@@ -204,7 +204,19 @@ async function main() {
   const npmCmd = isWin ? 'npm.cmd' : 'npm';
   const pm2Cmd = isWin ? 'pm2.cmd' : 'pm2';
 
-  // 1. git pull origin main
+  // 1. git stash local changes before pulling
+  updateStep('git_stash', 'running', 'git_stash');
+  if (
+    (await runCommand('git', ['stash', 'push', '-u', '-m', `deploy-${runId}`], {
+      timeoutMs: 30000,
+    })) !== 0
+  ) {
+    failRun('git_stash', 'git stash failed.');
+    process.exit(1);
+  }
+  updateStep('git_stash', 'done', 'git_pull');
+
+  // 2. git pull origin main
   updateStep('git_pull', 'running', 'git_pull');
   if ((await runCommand('git', ['pull', 'origin', 'main'], { timeoutMs: 60000 })) !== 0) {
     failRun('git_pull', 'git pull origin main failed.');
