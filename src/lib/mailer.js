@@ -10,13 +10,21 @@ import logger from '@/lib/logger';
 export async function sendMail({ to, subject, text, html }) {
   const env = getEnv();
 
-  if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) {
+  const isDemoPlaceholder =
+    !env.SMTP_HOST ||
+    !env.SMTP_USER ||
+    !env.SMTP_PASS ||
+    env.SMTP_USER.endsWith('.local') ||
+    env.SMTP_USER.startsWith('demo-');
+
+  if (isDemoPlaceholder) {
     if (env.NODE_ENV === 'production') {
       throw new Error('SMTP is not configured in production.');
     }
-    logger.warn('SMTP not configured; email delivery skipped in dev/test', {
+    logger.warn('SMTP not configured (or demo placeholder); email delivery skipped in dev/test', {
       to,
       subject,
+      preview: text,
     });
     return { delivered: false, simulated: true };
   }
@@ -31,13 +39,24 @@ export async function sendMail({ to, subject, text, html }) {
     },
   });
 
-  const info = await transporter.sendMail({
-    from: env.SMTP_FROM || env.SMTP_USER,
-    to,
-    subject,
-    text,
-    html,
-  });
-
-  return { delivered: true, messageId: info.messageId };
+  try {
+    const info = await transporter.sendMail({
+      from: env.SMTP_FROM || env.SMTP_USER,
+      to,
+      subject,
+      text,
+      html,
+    });
+    return { delivered: true, messageId: info.messageId };
+  } catch (err) {
+    if (env.NODE_ENV !== 'production') {
+      logger.warn('SMTP send failed in dev; falling back to simulated delivery', {
+        to,
+        subject,
+        error: err?.message,
+      });
+      return { delivered: false, simulated: true };
+    }
+    throw err;
+  }
 }

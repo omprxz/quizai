@@ -60,6 +60,7 @@ export default function RootLayout({ children }) {
     <html
       lang="en"
       data-theme="quizai"
+      data-scroll-behavior="smooth"
       className={`${inter.variable} ${plusJakarta.variable} ${notoDevanagari.variable}`}
       suppressHydrationWarning
     >
