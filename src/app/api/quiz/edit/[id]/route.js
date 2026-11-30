@@ -1,154 +1,118 @@
-import Db from "@/utils/db";
-import mongoose from 'mongoose'
-import Quiz from "@/models/quiz";
-import jwt from 'jsonwebtoken';
-import { cookies } from 'next/headers';
-import { NextResponse } from "next/server";
+import mongoose from 'mongoose';
+import connectDb from '@/lib/db';
+import Quiz from '@/models/quiz';
+import { requireSessionUser } from '@/lib/authSession';
+import { apiError, apiSuccess, handleApiError } from '@/lib/errors';
+import { quizUpdateSchema } from '@/lib/validation';
+import { verifyCsrfOrigin } from '@/lib/csrf';
+import logger from '@/lib/logger';
 
-export async function GET(req, { params }) {
-  const cookieStore = cookies();
-  await Db();
-  const id = params.id;
-
-  if (!id) {
-    return NextResponse.json({
-      message: 'No ID provided',
-      success: false
-    }, {
-      status: 400
-    });
-  }
-
-  if (!mongoose.isValidObjectId(id)) {
-    return NextResponse.json({
-      message: 'Invalid Quiz ID',
-      success: false
-    }, {
-      status: 400
-    });
-  }
-
-  const token = cookieStore.get('token')?.value;
-  if (!token) {
-    return NextResponse.json({
-      message: 'User not logged in',
-      success: false
-    }, { status: 400 });
-  }
-
-  let tokenDetails;
+export async function GET(req, context) {
   try {
-    tokenDetails = jwt.verify(token, process.env.JWT_SECRET);
-    if (!tokenDetails) {
-      return NextResponse.json({
-        message: 'User not logged in',
-      }, {
-        status: 400
+    const sessionUser = await requireSessionUser();
+    await connectDb();
+    const { id } = await context.params;
+
+    if (!id || !mongoose.isValidObjectId(id)) {
+      return apiError('Invalid Quiz ID', { status: 400, code: 'INVALID_ID' });
+    }
+
+    const quiz = await Quiz.findById(id).lean();
+    if (!quiz) {
+      return apiError('Quiz not found', { status: 404, code: 'NOT_FOUND' });
+    }
+
+    if (String(quiz.userid) !== sessionUser.id) {
+      return apiError('You do not have permission to edit this quiz', {
+        status: 403,
+        code: 'FORBIDDEN',
       });
     }
-  } catch (e) {
-    return NextResponse.json({
-      message: 'AUTH ERR: ' + e.message
-    }, {
-      status: 403
-    });
-  }
 
-  const quizDetails = await Quiz.findById(id);
-  if (!quizDetails) {
-    return NextResponse.json({ message: 'Quiz not found' }, { status: 404 });
+    return apiSuccess({ quiz }, { message: 'Quiz loaded' });
+  } catch (error) {
+    return handleApiError(error, logger);
   }
-
-  if (quizDetails.userid !== tokenDetails.data._id) {
-    return NextResponse.json({ message: 'Quiz was not created by the current logged-in user' }, { status: 403 });
-  }
-
-  return NextResponse.json({ quiz: quizDetails });
 }
 
+export async function PUT(req, context) {
+  const csrfBlocked = verifyCsrfOrigin(req);
+  if (csrfBlocked) return csrfBlocked;
 
-export async function PUT(req, { params }) {
   try {
-    let formData = await req.json();
-    const id = params.id;
-    const isValidObjectId = mongoose.isValidObjectId;
+    const sessionUser = await requireSessionUser();
+    await connectDb();
+    const { id } = await context.params;
 
-    const filterAndRemoveInvalidIds = (data) => {
-      return {
-        ...data,
-        questions: data.questions.map((question) => {
-          const filteredQuestion = { ...question };
-
-          if (!isValidObjectId(filteredQuestion._id)) {
-            delete filteredQuestion._id;
-          }
-
-          // Handle options based on question type
-          if (question.question_type !== 'subjective') {
-            filteredQuestion.options = filteredQuestion.options.map((option) => {
-              const filteredOption = { ...option };
-              if (!isValidObjectId(filteredOption._id)) {
-                delete filteredOption._id;
-              }
-              return filteredOption;
-            });
-          } else {
-            // For subjective questions, ensure correct_answers is an array
-            filteredQuestion.correct_answers = Array.isArray(filteredQuestion.correct_answers)
-              ? filteredQuestion.correct_answers
-              : [filteredQuestion.correct_answers]; 
-          }
-
-          return filteredQuestion;
-        }),
-      };
-    };
-
-    if (!formData.title) {
-      return NextResponse.json({
-        message: 'Title can not be empty',
-      }, { status: 403 });
+    if (!id || !mongoose.isValidObjectId(id)) {
+      return apiError('Invalid Quiz ID', { status: 400, code: 'INVALID_ID' });
     }
 
-    formData.total_questions = formData.questions.length;
-
-    const uniqueTypes = [...new Set(formData.questions.map(question => question.question_type))];
-    formData.type = uniqueTypes;
-
-    formData = filterAndRemoveInvalidIds(formData);
-
-    const quizUpdate = await Quiz.updateOne({
-      _id: id
-    }, {
-      $set: formData
-    });
-
-    if (!quizUpdate) {
-      return NextResponse.json({
-        message: 'Quiz not updated',
-        success: false
-      }, {
-        status: 403
+    const existing = await Quiz.findById(id).select('_id userid').lean();
+    if (!existing) {
+      return apiError('Quiz not found', { status: 404, code: 'NOT_FOUND' });
+    }
+    if (String(existing.userid) !== sessionUser.id) {
+      return apiError('You do not have permission to edit this quiz', {
+        status: 403,
+        code: 'FORBIDDEN',
       });
     }
 
-    if (quizUpdate.modifiedCount < 1) {
-      return NextResponse.json({
-        message: 'Not updated'
-      }, { status: 403 });
-    } else {
-      return NextResponse.json({
-        message: 'Quiz updated',
-        success: true
-      }, { status: 200 });
-    }
-  } catch (e) {
-    console.log(e);
-    return NextResponse.json({
-      message: 'Server ERR ' + e.message,
-      success: false
-    }, {
-      status: 500
+    const rawBody = await req.json();
+    const parsed = quizUpdateSchema.parse(rawBody);
+
+    const sanitizedQuestions = parsed.questions.map((q) => {
+      const cleanQ = {
+        ...(q._id && mongoose.isValidObjectId(q._id) ? { _id: q._id } : {}),
+        question_type: q.question_type,
+        question_text: q.question_text,
+        reason: q.reason || '',
+        topic: q.topic || '',
+        rubric: q.rubric || '',
+      };
+
+      if (q.question_type === 'subjective') {
+        cleanQ.options = [];
+        cleanQ.correct_answers = [String(q.correct_answers?.[0] ?? '')];
+      } else {
+        cleanQ.options = (q.options || []).map((opt) => ({
+          ...(opt._id && mongoose.isValidObjectId(opt._id) ? { _id: opt._id } : {}),
+          id: opt.id,
+          text: opt.text,
+        }));
+        cleanQ.correct_answers = (q.correct_answers || []).map((a) => Number(a));
+      }
+      return cleanQ;
     });
+
+    const uniqueTypes = [...new Set(sanitizedQuestions.map((q) => q.question_type))];
+
+    const updated = await Quiz.findByIdAndUpdate(
+      id,
+      {
+        $set: {
+          title: parsed.title,
+          description: parsed.description,
+          visibility: parsed.visibility,
+          level: parsed.level,
+          category: parsed.category || 'general_knowledge',
+          duration: parsed.duration ?? null,
+          passing_score: parsed.passing_score ?? null,
+          language: parsed.language,
+          shuffle_question: parsed.shuffle_question,
+          shuffle_option: parsed.shuffle_option,
+          theme: parsed.theme,
+          total_questions: sanitizedQuestions.length,
+          type: uniqueTypes,
+          questions: sanitizedQuestions,
+        },
+      },
+      { new: true, runValidators: true }
+    ).lean();
+
+    return apiSuccess({ quiz: updated }, { message: 'Quiz updated successfully' });
+  } catch (error) {
+    return handleApiError(error, logger);
   }
 }

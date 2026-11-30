@@ -1,11 +1,10 @@
-"use client";
-import { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
-import { FaSearch, FaTimes } from 'react-icons/fa';
-import { FaArrowRight } from 'react-icons/fa6';
-import Link from 'next/link';
+'use client';
 
-const SearchOverlay = ({ isOpen, onClose }) => {
+import { useState, useEffect, useRef, useCallback } from 'react';
+import Link from 'next/link';
+import { Search, X, ArrowRight, Clock } from 'lucide-react';
+
+function SearchOverlayDialog({ onClose }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -13,205 +12,155 @@ const SearchOverlay = ({ isOpen, onClose }) => {
   const [hasMore, setHasMore] = useState(false);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
-  const searchTimeout = useRef(null);
   const searchInputRef = useRef(null);
-  
-  // Focus input when overlay opens
+
   useEffect(() => {
-    if (isOpen && searchInputRef.current) {
-      searchInputRef.current.focus();
-    }
-  }, [isOpen]);
-  
-  // Clear results when overlay closes
-  useEffect(() => {
-    if (!isOpen) {
-      setSearchTerm('');
-      setResults([]);
-      setPage(1);
-      setHasMore(false);
-      setTotal(0);
-      setError('');
-    }
-  }, [isOpen]);
-  
-  // Handle search with debounce
-  useEffect(() => {
-    if (searchTerm.length >= 2) {
-      // Clear any existing timeout
-      if (searchTimeout.current) {
-        clearTimeout(searchTimeout.current);
-      }
-      
-      // Set new timeout for 1 second
-      searchTimeout.current = setTimeout(() => {
-        performSearch();
-      }, 1000);
-    } else {
-      setResults([]);
-      setHasMore(false);
-      setTotal(0);
-      if (searchTerm.length > 0) {
-        setError('Please enter at least 2 characters');
-      } else {
-        setError('');
-      }
-    }
-    
-    // Cleanup timeout on component unmount or searchTerm change
-    return () => {
-      if (searchTimeout.current) {
-        clearTimeout(searchTimeout.current);
-      }
-    };
-  }, [searchTerm]);
-  
-  const performSearch = async (isLoadMore = false) => {
+    searchInputRef.current?.focus();
+  }, []);
+
+  const performSearch = useCallback(async (term, nextPage = 1, append = false) => {
     try {
       setLoading(true);
       setError('');
-      
-      const currentPage = isLoadMore ? page + 1 : 1;
-      if (!isLoadMore) {
-        setResults([]);
+      const res = await fetch(
+        `/api/quiz/search?term=${encodeURIComponent(term)}&page=${nextPage}&limit=12`
+      );
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setError(data.message || 'Search failed');
+        return;
       }
-      
-      const response = await axios.get(`/api/quiz/search?term=${encodeURIComponent(searchTerm)}&page=${currentPage}&limit=15`);
-      
-      if (response.data.success) {
-        if (isLoadMore) {
-          setResults(prev => [...prev, ...response.data.quizzes]);
-        } else {
-          setResults(response.data.quizzes);
-        }
-        setHasMore(response.data.hasMore);
-        setTotal(response.data.total);
-        setPage(currentPage);
-      } else {
-        setError(response.data.message || 'Failed to search quizzes');
-      }
-    } catch (error) {
-      setError(error.response?.data?.message || 'An error occurred while searching');
+      setResults((prev) => (append ? [...prev, ...data.quizzes] : data.quizzes));
+      setHasMore(Boolean(data.hasMore));
+      setTotal(data.total || 0);
+      setPage(nextPage);
+    } catch {
+      setError('Network error while searching');
     } finally {
       setLoading(false);
     }
-  };
-  
-  const loadMore = () => {
-    if (hasMore && !loading) {
-      performSearch(true);
+  }, []);
+
+  const handleInputChange = (e) => {
+    const val = e.target.value;
+    setSearchTerm(val);
+    const trimmed = val.trim();
+    if (trimmed.length < 2) {
+      setResults([]);
+      setHasMore(false);
+      setTotal(0);
+      setError(trimmed.length > 0 ? 'Enter at least 2 characters' : '');
     }
   };
-  
-  const formatDate = (dateString) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-  };
-  
-  const formatDuration = (seconds) => {
-    if (!seconds) return 'No time limit';
-    
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    
-    if (hours > 0) {
-      return `${hours}h ${minutes > 0 ? `${minutes}m` : ''}`;
-    } else {
-      return `${minutes}m`;
-    }
-  };
-  
-  if (!isOpen) return null;
-  
+
+  useEffect(() => {
+    const trimmed = searchTerm.trim();
+    if (trimmed.length < 2) return;
+
+    const timer = setTimeout(() => {
+      performSearch(trimmed, 1, false);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [searchTerm, performSearch]);
+
   return (
-    <div className="fixed inset-0 z-50 bg-black bg-opacity-70 backdrop-blur-sm flex flex-col">
-      <div className="w-full flex flex-col p-4 bg-base-100 min-h-screen">
-        <div className="flex items-center mb-4">
-          <div className="relative flex-1">
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search quizzes..."
-              className="input input-bordered w-full pr-10"
-            />
-            <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
-              {loading ? (
-                <span className="loading loading-spinner loading-sm"></span>
-              ) : (
-                <FaSearch />
-              )}
-            </div>
-          </div>
-          <button onClick={onClose} className="btn btn-ghost ml-2">
-            <FaTimes className="text-xl" />
+    <div
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center p-4 pt-12"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Search public quizzes"
+    >
+      <div className="bg-base-100 border border-base-300 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden">
+        <div className="flex items-center gap-2 p-4 border-b border-base-300">
+          <Search className="h-5 w-5 text-base-content/50 shrink-0" />
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={searchTerm}
+            onChange={handleInputChange}
+            placeholder="Search public quizzes by title, category, or language..."
+            aria-label="Search public quizzes"
+            className="input input-ghost w-full focus:outline-none"
+          />
+          {loading && <span className="loading loading-spinner loading-sm text-primary" />}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close search"
+            className="btn btn-ghost btn-sm btn-circle"
+          >
+            <X className="h-5 w-5" />
           </button>
         </div>
-        
-        {error && <p className="text-error text-sm mb-4">{error}</p>}
-        
-        {searchTerm.length >= 2 && !loading && results.length === 0 && !error && (
-          <div className="flex flex-col items-center justify-center flex-1 text-center p-4">
-            <p className="text-lg mb-2">No quizzes found</p>
-            <p className="text-sm opacity-70">Try a different search term</p>
-          </div>
-        )}
-        
-        {results.length > 0 && (
-          <>
-            <p className="text-sm opacity-70 mb-4">Found {total} quiz{total !== 1 ? 'zes' : ''}</p>
-            <div className="flex-1 overflow-y-auto space-y-4 mb-4">
-              {results.map((quiz) => (
-                <div key={quiz._id} className="card bg-base-200 shadow-sm hover:shadow-md transition-shadow">
-                  <div className="card-body p-4">
-                    <div className="flex justify-between items-start">
-                      <h3 className="card-title text-lg font-medium mb-1">{quiz.title}</h3>
-                      <div className="badge badge-accent badge-sm">{quiz.level}</div>
-                    </div>
-                    
-                    <p className="text-sm opacity-80 line-clamp-2 mb-2">{quiz.description}</p>
-                    
-                    <div className="flex flex-wrap gap-2 mb-2">
-                      {quiz.type && quiz.type.map((type, index) => (
-                        <div key={index} className="badge badge-outline badge-sm">{type}</div>
-                      ))}
-                      {quiz.category && <div className="badge badge-outline badge-sm">{quiz.category}</div>}
-                      <div className="badge badge-outline badge-sm">{quiz.language}</div>
-                    </div>
-                    
-                    <div className="flex justify-between items-center text-xs opacity-70">
-                      <span>{quiz.total_questions} question{quiz.total_questions !== 1 ? 's' : ''}</span>
-                      <span>{formatDuration(quiz.duration)}</span>
-                      <span>{formatDate(quiz.createdAt)}</span>
-                    </div>
-                    
-                    <div className="card-actions justify-end mt-3">
-                      <Link href={`dashboard/quiz/${quiz._id}/view`} className="btn btn-primary btn-sm">
-                        Take Quiz <FaArrowRight className="ml-1" />
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              ))}
+
+        <div className="p-4 overflow-y-auto space-y-3 flex-1">
+          {error && <p className="text-sm text-error">{error}</p>}
+
+          {!error && searchTerm.trim().length >= 2 && !loading && results.length === 0 && (
+            <div className="text-center py-10 text-base-content/70">
+              <p className="font-semibold">No public quizzes matched &ldquo;{searchTerm}&rdquo;</p>
+              <p className="text-sm mt-1">Try another topic or keyword.</p>
             </div>
-            
-            {hasMore && (
-              <div className="flex justify-center pb-4">
-                <button 
-                  onClick={loadMore} 
-                  className="btn btn-outline"
-                  disabled={loading}
-                >
-                  {loading ? <span className="loading loading-spinner loading-sm"></span> : "Load More"}
-                </button>
+          )}
+
+          {results.length > 0 && (
+            <p className="text-xs text-base-content/60">
+              Showing {results.length} of {total} quiz{total === 1 ? '' : 'zes'}
+            </p>
+          )}
+
+          {results.map((quiz) => (
+            <div
+              key={quiz._id}
+              className="card bg-base-200 border border-base-300 rounded-xl p-4 flex flex-col gap-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="font-bold text-base">{quiz.title}</h3>
+                <span className="badge badge-primary badge-sm shrink-0">{quiz.level}</span>
               </div>
-            )}
-          </>
-        )}
+              <p className="text-xs text-base-content/75 line-clamp-2">{quiz.description}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap gap-1.5 text-xs text-base-content/70">
+                  <span className="badge badge-outline badge-xs">{quiz.total_questions} Qs</span>
+                  {quiz.category && <span className="badge badge-outline badge-xs">{quiz.category}</span>}
+                  <span className="badge badge-outline badge-xs">{quiz.language}</span>
+                  {quiz.duration && (
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3" /> {Math.round(quiz.duration / 60)}m
+                    </span>
+                  )}
+                </div>
+                <Link
+                  href={`/dashboard/quiz/${quiz._id}/view`}
+                  onClick={onClose}
+                  className="btn btn-primary btn-xs gap-1"
+                >
+                  Take Quiz <ArrowRight className="h-3 w-3" />
+                </Link>
+              </div>
+            </div>
+          ))}
+
+          {hasMore && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => performSearch(searchTerm.trim(), page + 1, true)}
+                disabled={loading}
+                className="btn btn-outline btn-sm"
+              >
+                {loading ? 'Loading...' : 'Load more'}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
-};
+}
 
-export default SearchOverlay;
+export default function SearchOverlay({ isOpen, onClose }) {
+  if (!isOpen) return null;
+  return <SearchOverlayDialog onClose={onClose} />;
+}

@@ -1,38 +1,97 @@
-import Db from '@/utils/db';
-import User from '@/models/user';
 import bcrypt from 'bcryptjs';
-import { NextResponse } from 'next/server';
+import connectDb from '@/lib/db';
+import User from '@/models/user';
+import Otp from '@/models/otp';
+import { apiError, apiSuccess, handleApiError } from '@/lib/errors';
+import { registerSchema } from '@/lib/validation';
+import { assertStrongPassword } from '@/lib/password';
+import { generateOpaqueToken } from '@/lib/tokens';
+import { sendMail } from '@/lib/mailer';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { verifyCsrfOrigin } from '@/lib/csrf';
+import { getEnv } from '@/lib/env';
+import logger from '@/lib/logger';
 
 export async function POST(req) {
-  await Db();
+  const csrfBlocked = verifyCsrfOrigin(req);
+  if (csrfBlocked) return csrfBlocked;
 
-  let { name, email, password } = await req.json();
-  email = email.toLowerCase();
+  try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimit({ key: `register:${ip}`, limit: 10, windowSec: 60 * 15 });
+    if (!rl.allowed) {
+      return apiError('Too many registration attempts. Please try again later.', {
+        status: 429,
+        code: 'RATE_LIMITED',
+      });
+    }
 
-  if (!name || !email || !password) {
-    return NextResponse.json({ message: 'All fields are required' }, { status: 400 });
+    const body = await req.json();
+    const { name, email, password } = registerSchema.parse(body);
+
+    const strength = assertStrongPassword(password);
+    if (!strength.ok) {
+      return apiError(strength.message, {
+        status: 400,
+        code: 'WEAK_PASSWORD',
+      });
+    }
+
+    await connectDb();
+    const existingUser = await User.findOne({ email }).select('_id');
+    if (existingUser) {
+      // Generic response avoids enumerating whether an email is registered
+      return apiSuccess(
+        { verificationRequired: true },
+        {
+          message:
+            'Registration received. If this email is new, check your inbox for a verification link.',
+          status: 201,
+        }
+      );
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+    await User.create({
+      name,
+      email,
+      password: hashedPassword,
+      emailVerified: null,
+    });
+
+    const { raw, hash } = generateOpaqueToken(32);
+    await Otp.deleteMany({ email, purpose: 'verify_email' });
+    await Otp.create({
+      email,
+      tokenHash: hash,
+      purpose: 'verify_email',
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
+
+    const env = getEnv();
+    const verifyUrl = `${env.NEXT_PUBLIC_APP_URL}/verify-email?token=${encodeURIComponent(
+      raw
+    )}&email=${encodeURIComponent(email)}`;
+
+    await sendMail({
+      to: email,
+      subject: 'Verify your QuizAI email address',
+      text: `Welcome to QuizAI, ${name}! Verify your email by opening: ${verifyUrl}`,
+      html: `<p>Welcome to <strong>QuizAI</strong>, ${name}!</p><p>Click <a href="${verifyUrl}">here</a> to verify your email address. This link expires in 24 hours.</p>`,
+    });
+
+    return apiSuccess(
+      {
+        verificationRequired: true,
+        ...(process.env.NODE_ENV === 'test' ? { devVerificationToken: raw } : {}),
+      },
+      {
+        message:
+          'Registration received. Check your email for a verification link before signing in.',
+        status: 201,
+      }
+    );
+  } catch (error) {
+    return handleApiError(error, logger);
   }
-
-  const existingUser = await User.findOne({ email });
-  if (existingUser) {
-    return NextResponse.json({ message: 'User already exists' }, { status: 400 });
-  }
-
-  const hashedPassword = await bcrypt.hash(password, 10);
-try{
-  const newUser = new User({
-    name,
-    email,
-    password: hashedPassword,
-  });
-  await newUser.save();
-
-  return NextResponse.json({ message: 'User registered successfully', success: true }, { status: 201 });
-}catch(e){
-   return NextResponse.json({ message: 'Something went wrong', error: e.message || e, success: false }, { status: 403 });
-}
-}
-
-export async function GET() {
-  return NextResponse.json({ message: 'Method Not Allowed' }, { status: 405 });
 }

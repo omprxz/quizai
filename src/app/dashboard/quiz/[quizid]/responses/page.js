@@ -1,182 +1,347 @@
-"use client"
-import axios from 'axios';
-import { TdQuiz } from '@/components/table/Td';
-import { useState, useEffect } from "react";
-import { PieChart } from '@mui/x-charts/PieChart';
-import { useTheme } from '@mui/material/styles';
+'use client';
 
-export default function Page({ params }) {
-  const theme = useTheme();
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import QRCode from 'qrcode';
+import { jsPDF } from 'jspdf';
+import {
+  Download,
+  FileText,
+  QrCode,
+  Copy,
+  BarChart3,
+  Clock,
+  Users,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react';
+import { DonutPassFailChart, ScoreDistributionChart } from '@/components/Charts';
+import { Modal, EmptyState } from '@/components/ui';
+import showToast from '@/components/showToast';
+
+function formatTime(s) {
+  const sec = Math.max(0, Number(s) || 0);
+  const m = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+}
+
+export default function QuizAnalyticsAndResponsesPage() {
+  const params = useParams();
+  const quizid = params?.quizid;
+
+  const [analytics, setAnalytics] = useState(null);
   const [responses, setResponses] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const quizid = params.quizid;
-
-  const fetchData = (loadingP) => {
-    setIsLoading(loadingP);
-    axios.get('/api/quiz/response/all?filter=quizid&id=' + quizid)
-      .then(res => {
-        setResponses(res.data.data.responses);
-        setIsLoading(false);
-        setError(null)
-      })
-      .catch((err) => {
-        setError(err?.response?.data?.message || err?.message);
-        setIsLoading(false);
-      });
-  };
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState('');
 
   useEffect(() => {
-    fetchData(true);
+    if (!quizid) return;
+    let active = true;
+    Promise.all([
+      fetch(`/api/quiz/${encodeURIComponent(quizid)}/analytics`).then(async (r) => ({
+        ok: r.ok,
+        data: await r.json(),
+      })),
+      fetch(`/api/quiz/response/all?filter=quizid&id=${encodeURIComponent(quizid)}`).then(
+        async (r) => ({ ok: r.ok, data: await r.json() })
+      ),
+    ])
+      .then(([anaRes, respRes]) => {
+        if (!active) return;
+        if (!anaRes.ok) {
+          setError(anaRes.data.message || 'Unable to load analytics');
+          return;
+        }
+        setAnalytics(anaRes.data.analytics);
+        setResponses(respRes.ok ? respRes.data.data?.responses || [] : []);
+      })
+      .catch(() => {
+        if (active) setError('Network error loading quiz analytics');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-    const intervalId = setInterval(() => {
-      fetchData(false);
-    }, 20000);
-
-    return () => clearInterval(intervalId);
+    return () => {
+      active = false;
+    };
   }, [quizid]);
 
-  const formatTime = (timeInSeconds) => {
-    if (timeInSeconds >= 3600) {
-      return `${Math.floor(timeInSeconds / 3600)}h ${Math.floor((timeInSeconds % 3600) / 60)}m ${timeInSeconds % 60}s`;
-    } else if (timeInSeconds >= 60) {
-      return `${Math.floor(timeInSeconds / 60)}m ${timeInSeconds % 60}s`;
-    } else {
-      return `${timeInSeconds}s`;
+  const shareUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/dashboard/quiz/${quizid}/view`
+      : '';
+
+  const openShareModal = async () => {
+    setShareOpen(true);
+    try {
+      const dataUrl = await QRCode.toDataURL(shareUrl, { width: 220, margin: 2 });
+      setQrDataUrl(dataUrl);
+    } catch {
+      setQrDataUrl('');
     }
   };
 
-  const passed = responses.filter(response => response.passing_score !== null ? response.percentage >= response.passing_score : response.percentage >= 0).length;
-  const failed = responses.length - passed;
-  const total = responses.length;
-  const passedPercentage = total > 0 ? (passed / total) * 100 : 0;
-  const failedPercentage = total > 0 ? (failed / total) * 100 : 0;
+  const handleExportPdf = async () => {
+    try {
+      const res = await fetch(`/api/quiz/edit/${encodeURIComponent(quizid)}`);
+      const data = await res.json();
+      if (!res.ok || !data.quiz) {
+        showToast.error('Unable to load quiz for PDF export');
+        return;
+      }
+
+      const doc = new jsPDF();
+      let y = 18;
+      doc.setFontSize(16);
+      doc.text(data.quiz.title || 'Quiz', 14, y);
+      y += 8;
+      doc.setFontSize(10);
+      doc.text(
+        `${data.quiz.total_questions} Questions • ${data.quiz.level} • ${data.quiz.language}`,
+        14,
+        y
+      );
+      y += 10;
+
+      (data.quiz.questions || []).forEach((q, idx) => {
+        if (y > 265) {
+          doc.addPage();
+          y = 18;
+        }
+        doc.setFontSize(11);
+        const qLines = doc.splitTextToSize(`${idx + 1}. ${q.question_text}`, 180);
+        doc.text(qLines, 14, y);
+        y += qLines.length * 5.5 + 2;
+
+        if (q.options?.length) {
+          doc.setFontSize(10);
+          q.options.forEach((o, oIdx) => {
+            const optLines = doc.splitTextToSize(`   ${String.fromCharCode(65 + oIdx)}) ${o.text}`, 174);
+            doc.text(optLines, 14, y);
+            y += optLines.length * 5;
+          });
+        }
+        y += 4;
+      });
+
+      doc.save(`${(data.quiz.title || 'quiz').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.pdf`);
+      showToast.success('Quiz PDF exported!');
+    } catch {
+      showToast.error('Failed to generate PDF');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <span className="loading loading-spinner loading-lg text-primary" />
+      </div>
+    );
+  }
+
+  if (error || !analytics) {
+    return (
+      <main className="max-w-xl mx-auto px-4 py-12 text-center space-y-4">
+        <div className="alert alert-error">{error || 'Analytics unavailable'}</div>
+        <Link href="/dashboard" className="btn btn-outline btn-sm">
+          Back to Dashboard
+        </Link>
+      </main>
+    );
+  }
+
+  const passedCount = responses.filter((r) =>
+    r.passing_score !== null ? r.percentage >= r.passing_score : r.percentage >= 50
+  ).length;
+  const failedCount = responses.length - passedCount;
 
   return (
-    <>
-      <h1 className='font-bold px-3 text-2xl mb-3 mt-2 py-3 text-center'>All responses</h1>
-      {isLoading ? (
-        <div className='flex justify-center items-center w-full'>
-          <div className="skeleton h-48 w-48 rounded-full flex justify-center items-center text-sm">Loading...</div>
+    <main className="max-w-6xl mx-auto px-4 py-8 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">{analytics.title} — Analytics</h1>
+          <p className="text-sm text-base-content/70">
+            Performance insights, hardest questions, sharing &amp; exports
+          </p>
         </div>
-      ) : error ? (
-        <div className="text-center text-error">{error}</div>
-      ) : total === 0 ? (
-        <div className="text-center">No responses.</div>
+
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={openShareModal} className="btn btn-outline btn-sm gap-1.5">
+            <QrCode className="h-4 w-4" /> Share / QR / Embed
+          </button>
+          <a
+            href={`/api/quiz/${encodeURIComponent(quizid)}/export?format=csv`}
+            className="btn btn-outline btn-sm gap-1.5"
+          >
+            <Download className="h-4 w-4" /> Export CSV
+          </a>
+          <button type="button" onClick={handleExportPdf} className="btn btn-primary btn-sm gap-1.5">
+            <FileText className="h-4 w-4" /> Export PDF
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="card bg-base-100 border border-base-300 rounded-2xl p-4">
+          <span className="text-xs text-base-content/70 flex items-center gap-1">
+            <Users className="h-4 w-4 text-primary" /> Attempts
+          </span>
+          <p className="text-2xl font-extrabold mt-1">{analytics.totalAttempts}</p>
+        </div>
+        <div className="card bg-base-100 border border-base-300 rounded-2xl p-4">
+          <span className="text-xs text-base-content/70 flex items-center gap-1">
+            <BarChart3 className="h-4 w-4 text-secondary" /> Avg Score
+          </span>
+          <p className="text-2xl font-extrabold mt-1">{analytics.avgScore}%</p>
+        </div>
+        <div className="card bg-base-100 border border-base-300 rounded-2xl p-4">
+          <span className="text-xs text-base-content/70 flex items-center gap-1">
+            <CheckCircle2 className="h-4 w-4 text-success" /> Pass Rate
+          </span>
+          <p className="text-2xl font-extrabold mt-1">{analytics.passRate}%</p>
+        </div>
+        <div className="card bg-base-100 border border-base-300 rounded-2xl p-4">
+          <span className="text-xs text-base-content/70 flex items-center gap-1">
+            <Clock className="h-4 w-4 text-accent" /> Avg Time
+          </span>
+          <p className="text-2xl font-extrabold mt-1">{formatTime(analytics.avgTimeTaken)}</p>
+        </div>
+      </div>
+
+      {responses.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title="No attempts yet"
+          description="Share the quiz link or launch a Live Quiz Room to collect responses."
+          action={
+            <button type="button" onClick={openShareModal} className="btn btn-primary btn-sm">
+              Share Quiz
+            </button>
+          }
+        />
       ) : (
-        <div className='w-full flex justify-center items-center select-none'>
-        <div className='w-full max-w-sm'>
-          <PieChart
-            series={[
-              {
-                data: [
-                  {
-                    id: 0,
-                    value: failedPercentage.toFixed(1),
-                    label: 'Failed',
-                    color: 'hsl(0, 72.2%, 50.6%)',
-                  },
-                  {
-                    id: 1,
-                    value: passedPercentage.toFixed(1),
-                    label: 'Passed',
-                    color: 'hsl(142, 70.6%, 45.3%)',
-                  },
-                ],
-                arcLabel: (item) => `${item.value}%`,
-                arcLabelMinAngle: 30,
-                highlightScope: {
-                  faded: 'global',
-                  highlighted: 'item',
-                },
-                faded: {
-                  innerRadius: 30,
-                  additionalRadius: -30,
-                  color: 'hsl(220, 8.9%, 75%)',
-                },
-                highlighted: {
-                  innerRadius: -3,
-                  additionalRadius: 3,
-                },
-              },
-            ]}
-            width={400}
-            height={200}
-            slotProps={{
-              pieArcLabel: {
-                sx: {
-                  fontSize: '1rem',
-                  [theme.breakpoints.down('sm')]: {
-                    fontSize: '0.75rem',
-                  },
-                  fill: '#fff',
-                },
-              },
-              legend: {
-                labelStyle: {
-                  fill: 'hsl(220, 8.9%, 46.1%)',
-                },
-              },
-            }}
-          />
+        <>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="card bg-base-100 border border-base-300 rounded-2xl p-6 space-y-4">
+              <h2 className="font-bold text-lg">Pass / Fail Ratio</h2>
+              <DonutPassFailChart passed={passedCount} failed={failedCount} />
+            </div>
+
+            <div className="card bg-base-100 border border-base-300 rounded-2xl p-6 space-y-4">
+              <h2 className="font-bold text-lg">Score Distribution</h2>
+              <ScoreDistributionChart buckets={analytics.scoreDistribution} />
+            </div>
+          </div>
+
+          {analytics.hardestQuestions?.length > 0 && (
+            <section className="card bg-base-100 border border-base-300 rounded-2xl p-6 space-y-3">
+              <h2 className="font-bold text-lg flex items-center gap-2">
+                <AlertCircle className="h-5 w-5 text-warning" /> Hardest Questions
+              </h2>
+              <div className="space-y-2">
+                {analytics.hardestQuestions.map((hq) => (
+                  <div
+                    key={hq.questionId}
+                    className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-base-200 text-sm"
+                  >
+                    <span className="font-medium flex-1 min-w-[200px]">{hq.questionText}</span>
+                    <div className="flex items-center gap-3 text-xs">
+                      <span className="badge badge-warning badge-sm">{hq.accuracyRate}% accuracy</span>
+                      {hq.avgTimeSec !== null && <span>Avg {hq.avgTimeSec}s</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="card bg-base-100 border border-base-300 rounded-2xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="table w-full text-sm">
+                <thead>
+                  <tr>
+                    <th>Participant</th>
+                    <th>Result</th>
+                    <th>Score</th>
+                    <th>Time</th>
+                    <th>Submitted</th>
+                    <th>Review</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {responses.map((r) => {
+                    const passed =
+                      r.passing_score !== null ? r.percentage >= r.passing_score : r.percentage >= 50;
+                    return (
+                      <tr key={r._id}>
+                        <td className="font-medium">{r.username || 'Anonymous'}</td>
+                        <td>
+                          <span className={`badge badge-sm ${passed ? 'badge-success' : 'badge-error'}`}>
+                            {passed ? 'Passed' : 'Failed'}
+                          </span>
+                        </td>
+                        <td>{(r.percentage ?? 0).toFixed(1)}%</td>
+                        <td>{formatTime(r.timeTaken)}</td>
+                        <td>{new Date(r.createdAt).toLocaleDateString()}</td>
+                        <td>
+                          <Link
+                            href={`/dashboard/quiz/response/${r._id}`}
+                            className="link link-primary text-xs font-semibold"
+                          >
+                            Inspect &rarr;
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      <Modal open={shareOpen} onClose={() => setShareOpen(false)} title="Share & Embed Quiz">
+        <div className="space-y-4">
+          {qrDataUrl && (
+            <div className="flex justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={qrDataUrl} alt="Quiz QR code" className="rounded-xl border border-base-300" />
+            </div>
+          )}
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Direct Link</label>
+            <div className="flex gap-2">
+              <input type="text" readOnly value={shareUrl} className="input input-bordered input-sm flex-1 text-xs" />
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(shareUrl);
+                  showToast.success('Copied link!');
+                }}
+                className="btn btn-primary btn-sm"
+              >
+                <Copy className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold">Embed HTML</label>
+            <textarea
+              readOnly
+              rows={2}
+              value={`<iframe src="${shareUrl}" width="100%" height="640" style="border:0;border-radius:12px;"></iframe>`}
+              className="textarea textarea-bordered w-full font-mono text-xs"
+            />
           </div>
         </div>
-      )}
-      <section className='w-full px-3 my-2 pt-3 pb-6 max-w-full overflow-x-scroll'>
-        <table className="table w-full max-w-full text-sm overflow-x-scroll text-center">
-          <thead>
-            <tr>
-              <th className="border">Name</th>
-              <th className="border">Result</th>
-              <th className="border">Score</th>
-              <th className="border">Passing Score</th>
-              <th className="border">Time Taken</th>
-              <th className="border">Date</th>
-              <th className="border">View Response</th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr>
-                <td colSpan="7" className="border text-center">
-                  Loading...
-                </td>
-              </tr>
-            ) : (error ? (
-              <tr>
-                <td colSpan="7" className="border text-center text-error">
-                  {error}
-                </td>
-              </tr>
-            ) : (
-              responses.length > 0 ? (
-              responses.map((response, index) => (
-                <TdQuiz 
-                  key={index} 
-                  name={response.username} 
-                  score={response.percentage} 
-                  result={response.passing_score !== null ? (response.percentage >= response.passing_score ? 'Passed' : 'Failed') : 'Passed'} 
-                  passing_score={response.passing_score !== null ? (response.passing_score === 0 ? 0 : (response?.passing_score ? response.passing_score : 'N/A')) : "N/A"}
-                  timeTaken={formatTime(response.timeTaken)} 
-                  submitted={new Date(response.createdAt).toLocaleString('en-US', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: true
-                  }).replace(',', '')} 
-                  id={response._id} 
-                />
-              ))) : (<tr>
-                <td colSpan="7" className="border text-center">
-                  Loading...
-                </td>
-              </tr>)
-            ))}
-          </tbody>
-        </table>
-      </section>
-    </>
+      </Modal>
+    </main>
   );
 }

@@ -1,36 +1,25 @@
-"use client";
-import { useRouter } from 'next/navigation';
+'use client';
+import { signOut } from 'next-auth/react';
 import showToast from '@/components/showToast';
-import { signOut, useSession } from 'next-auth/react';
-import axios from 'axios';
-import { useDispatch } from 'react-redux';
-import { dropPath } from '@/reduxStates/authRedirectPathSlice';
-import { resetAtPath } from '@/reduxStates/atPathSlice';
 import { useState } from 'react';
 
 export default function useLogout() {
-  const router = useRouter();
-  const dispatch = useDispatch();
-  const { data: session } = useSession();
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const logOut = () => {
+  const logOut = async () => {
     setLoggingOut(true);
-    axios.get('/api/logout')
-      .then((res) => {
+    try {
+      await signOut({ redirect: false });
+      await fetch('/api/logout', { method: 'POST' });
+      if (typeof window !== 'undefined') {
         localStorage.removeItem('authToken');
-        dispatch(dropPath());
-        showToast.success(res.data.message);
-        router.push('/login');
-        dispatch(resetAtPath());
-      })
-      .catch((error) => {
-        console.error(error);
-        showToast.error("Failed to logout");
-      })
-      .finally(() => {
-        setLoggingOut(false);
-      });
+        window.location.assign(new URL('/login', window.location.origin).toString());
+      }
+    } catch (error) {
+      console.error('Logout error:', error);
+      showToast.error('Failed to logout');
+      setLoggingOut(false);
+    }
   };
 
   return { logOut, loggingOut };

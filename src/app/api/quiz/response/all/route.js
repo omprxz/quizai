@@ -1,126 +1,118 @@
-import { NextResponse } from 'next/server'
-import jwt from 'jsonwebtoken'
-import mongoose from "mongoose";
-import Db from '@/utils/db'
-import Response from '@/models/response'
-import User from '@/models/user'
-import Quiz from '@/models/quiz'
-import {cookies} from 'next/headers'
+import mongoose from 'mongoose';
+import connectDb from '@/lib/db';
+import ResponseModel from '@/models/response';
+import User from '@/models/user';
+import Quiz from '@/models/quiz';
+import { requireSessionUser } from '@/lib/authSession';
+import { apiError, apiSuccess, handleApiError } from '@/lib/errors';
+import logger from '@/lib/logger';
 
 export async function GET(req) {
-  await Db()
-  const cookieStore = cookies()
-  const url = new URL(req.url)
-  const filter = url.searchParams.get('filter')
-  let responsesWithDetails
-  try{
-  let responseDets, quizid
-  quizid = url.searchParams?.get('id')
-  if(filter=='quizid'){
-    if (!mongoose.isValidObjectId(quizid)) {
-      return NextResponse.json({
-        message: 'Invalid Quiz ID',
-        success: false
-      }, {
-        status: 400
+  try {
+    const sessionUser = await requireSessionUser();
+    await connectDb();
+
+    const url = new URL(req.url);
+    const filter = url.searchParams.get('filter');
+    const quizid = url.searchParams.get('id');
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '50', 10) || 50));
+    const skip = (page - 1) * limit;
+
+    if (filter === 'quizid') {
+      if (!quizid || !mongoose.isValidObjectId(quizid)) {
+        return apiError('Invalid Quiz ID', { status: 400, code: 'INVALID_ID' });
+      }
+
+      const quiz = await Quiz.findById(quizid).select('_id userid title').lean();
+      if (!quiz) {
+        return apiError('Quiz not found', { status: 404, code: 'NOT_FOUND' });
+      }
+
+      if (String(quiz.userid) !== sessionUser.id) {
+        return apiError('Only the quiz creator can view all participant responses', {
+          status: 403,
+          code: 'FORBIDDEN',
+        });
+      }
+
+      const quizObjectId = new mongoose.Types.ObjectId(quizid);
+      const [docs, total] = await Promise.all([
+        ResponseModel.find({ quizid: quizObjectId })
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .select('_id username userid percentage passing_score timeTaken createdAt')
+          .lean(),
+        ResponseModel.countDocuments({ quizid: quizObjectId }),
+      ]);
+
+      // Batch lookup user names (no N+1 queries)
+      const userIds = [...new Set(docs.map((d) => d.userid).filter(Boolean).map(String))];
+      const users =
+        userIds.length > 0
+          ? await User.find({ _id: { $in: userIds } }).select('name').lean()
+          : [];
+      const userMap = new Map(users.map((u) => [String(u._id), u.name]));
+
+      const responses = docs.map((r) => ({
+        ...r,
+        username: r.userid ? userMap.get(String(r.userid)) || r.username : r.username,
+      }));
+
+      return apiSuccess({
+        data: {
+          quizid,
+          quizTitle: quiz.title,
+          responses,
+          total,
+          page,
+          limit,
+          hasMore: skip + responses.length < total,
+        },
       });
     }
-    
-    const quizDets = await Quiz.findOne({_id:quizid}).select("_id")
-    if(!quizDets){
-    return NextResponse.json({
-      message: 'Quiz doesn\'t exists'
-    }, {
-      status: 404
-    })
-  }
-   responseDets = await Response.find({ quizid }).sort({ updatedAt: -1 }).select('_id title username userid percentage passing_score timeTaken createdAt')
-   
-   responsesWithDetails = await Promise.all(
-    responseDets.map(async (response) => {
-      if (response.userid) {
-        const userDets = await User.findById(response.userid).select('-password')
-        if (userDets) {
-          return {
-            ...response._doc,
-            username: userDets.name
-          }
-        }
-      }
-      return response
-    })
-  )
-  }else if(filter=='user'){
-    const token = cookieStore.get('token')?.value
-    if(!token){
-      return NextResponse.json({
-        message: 'AUTH ERR: Loggin first'
-      }, {
-        status: 403
-      })
-    }
-    try{
-    const tokenDetails = jwt.verify(token, process.env.JWT_SECRET)
-    
-    const userid = tokenDetails?.data?._id || undefined
-    if(!userid){
-      return NextResponse.json({
-        message: 'Invalid user'
-      },{
-        status:403 })
-    }
-   responseDets = await Response.find({ userid }).sort({ updatedAt: -1 }).select('_id quizid percentage passing_score timeTaken createdAt')
-   
- responsesWithDetails = await Promise.all(
-    responseDets.map(async (response) => {
-      if (response.quizid) {
-        const qDets = await Quiz.findById(response.quizid).select('title')
-        if (qDets) {
-          return {
-            ...response._doc,
-            title: qDets.title
-          }
-        }
-      }
-      return response
-    })
-  )
-    }catch(e){
-      return NextResponse.json({
-        message: 'AUTH ERR: Invalid token'
-      }, {
-        status: 403
-      })
-    }
-  }else{
-    return NextResponse.json({
-      message: 'Invalid filter'
-    }, {
-      status: 403
-    })
-  }
-  
 
-  if (!responseDets || responseDets.length === 0) {
-    return NextResponse.json({
-      message: 'Nothing found'
-    }, {
-      status: 404
-    })
-  }
+    if (filter === 'user') {
+      const userObjectId = new mongoose.Types.ObjectId(sessionUser.id);
+      const [docs, total] = await Promise.all([
+        ResponseModel.find({ userid: userObjectId })
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .select('_id quizid percentage passing_score timeTaken createdAt')
+          .lean(),
+        ResponseModel.countDocuments({ userid: userObjectId }),
+      ]);
 
+      const quizIds = [...new Set(docs.map((d) => d.quizid).filter(Boolean).map(String))];
+      const quizzes =
+        quizIds.length > 0
+          ? await Quiz.find({ _id: { $in: quizIds } }).select('title').lean()
+          : [];
+      const quizMap = new Map(quizzes.map((q) => [String(q._id), q.title]));
 
-  return NextResponse.json({
-    message: 'Working',
-    data: {
-      quizid,
-      responses: responsesWithDetails
+      const responses = docs.map((r) => ({
+        ...r,
+        title: quizMap.get(String(r.quizid)) || 'Deleted Quiz',
+      }));
+
+      return apiSuccess({
+        data: {
+          responses,
+          total,
+          page,
+          limit,
+          hasMore: skip + responses.length < total,
+        },
+      });
     }
-  }, {
-    status: 200
-  })
-  } catch (e){
-    return NextResponse.json({message: e?.message || 'Something went wrong.'}, {
-      status:403 })
+
+    return apiError('Invalid filter parameter. Use "quizid" or "user".', {
+      status: 400,
+      code: 'INVALID_FILTER',
+    });
+  } catch (error) {
+    return handleApiError(error, logger);
   }
 }

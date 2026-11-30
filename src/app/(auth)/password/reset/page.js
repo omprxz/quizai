@@ -1,127 +1,193 @@
 'use client';
-import { useState } from 'react';
-import axios from 'axios';
-import showToast from '@/components/showToast'
-import Link from "next/link"
-import { useRouter } from 'next/navigation';
 
-export default function Reset() {
-  const router = useRouter()
-  const [formData, setFormData] = useState({
-    email: '',
-    otp: '',
-    newPassword: '',
-  });
-  const [otpSent, setOtpSent] = useState(false)
-  const [loading, setloading] = useState(false)
+import { useId, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import showToast from '@/components/showToast';
+import PasswordInput from '@/components/PasswordInput';
+import { emailSchema } from '@/lib/validation';
+import { assertStrongPassword } from '@/lib/password';
+
+export default function ResetPasswordPage() {
+  const router = useRouter();
+  const emailId = useId();
+  const otpId = useId();
+
+  const [formData, setFormData] = useState({ email: '', otp: '', newPassword: '' });
+  const [otpSent, setOtpSent] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData({ ...formData, [name]: value });
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-const handleSendOtp = async () => {
-  setloading(true)
-  if(!formData.email){
-    showToast.error("Email not provided")
-    setloading(false)
-    return;
-  }
-  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  if(!emailRegex.exec(formData.email)){
-    showToast.error("Invalid email")
-    setloading(false)
-    return;
-  }
-  try {
-    const res = await axios.post('/api/send-reset-otp', JSON.stringify(formData), {
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-    if(res.data.success){
-      setOtpSent(true)
+  const handleSendOtp = async (e) => {
+    e.preventDefault();
+    setError('');
+    const check = emailSchema.safeParse(formData.email);
+    if (!check.success) {
+      setError('Please enter a valid email address.');
+      return;
     }
-    showToast.success(res.data.message)
-  } catch (error) {
-    showToast.error(error.response.data.message);
-  } finally{
-  setloading(false)
-  }
-};
 
-const handlePasswordChange = async () => {
-  setloading(true)
-  try{
-    const res = await axios.post('/api/password/reset', JSON.stringify(formData), {
-      headers: {
-        'Content-Type': 'application/json'
+    setLoading(true);
+    try {
+      const res = await fetch('/api/send-reset-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: check.data }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.message || 'Unable to send reset code');
+        return;
       }
-    })
-    if(res.data.success){
-      setFormData({
-        email: '',
-        otp: '',
-        newPassword: ''
-      })
-      router.push('/login');
-      setOtpSent(false)
+      setOtpSent(true);
+      showToast.success(data.message || 'Reset code sent if account exists');
+    } catch {
+      setError('Network error while requesting reset code.');
+    } finally {
+      setLoading(false);
     }
-    showToast.success(res.data.message)
-  }catch(e){
-    showToast.error(e.response.data.message)
-  } finally {
-    setloading(false)
-  }
-}
+  };
 
-const handleClick = async () => {
-  if(otpSent){
-    handlePasswordChange()
-  }else{
-    handleSendOtp()
-  }
-}
+  const handleReset = async (e) => {
+    e.preventDefault();
+    setError('');
 
+    const check = emailSchema.safeParse(formData.email);
+    if (!check.success) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!formData.otp.trim()) {
+      setError('Please enter the 6-digit code.');
+      return;
+    }
+    const pwCheck = assertStrongPassword(formData.newPassword);
+    if (!pwCheck.ok) {
+      setError(pwCheck.message);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/password/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: check.data,
+          otp: formData.otp.trim(),
+          newPassword: formData.newPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.message || 'Unable to reset password');
+        return;
+      }
+      showToast.success(data.message || 'Password reset successfully!');
+      router.push('/login');
+    } catch {
+      setError('Network error while resetting password.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
-    <div className='min-h-screen pt-7 w-full flex justify-center'>
-      <form className='flex flex-col items-center justify-start md:justify-center w-full max-w-sm gap-y-4 px-4 pb-8'>
-      <h1 className='text-center font-bold mb-5 text-2xl'>Reset Password</h1>
-          
-          <label className="input input-bordered flex items-center gap-2 min-w-full w-full max-w-sm">Email
-            <input type="email" disabled={otpSent} className="grow" placeholder="" 
-            name="email"
-            value={formData.email}
-            onChange={handleChange}
-            required />
-          </label>
-          { otpSent && (
-            <>
-          <label className="input input-bordered flex items-center gap-2 min-w-full w-full max-w-sm">OTP
-            <input type="number" className="grow" placeholder="" 
-            name="otp"
-            value={formData.otp}
-            onChange={handleChange}
-            required />
-          </label>
-          
-          <label className="input input-bordered flex items-center gap-2 min-w-full w-full max-w-sm">Password
-            <input type="password" className="grow" placeholder="" 
-            name="newPassword"
-            value={formData.newPassword}
-            onChange={handleChange}
-            required />
-          </label>
-          </>
-          )
-          }
-        
-        <button className='btn btn-neutral px-5 mt-4 rounded-full' disabled={loading} type="button" onClick={handleClick}>{loading ? 'Please wait' : (otpSent ? 'Reset Password' : 'Send OTP')}</button>
-        <div className="flex gap-5 mt-14">
-          <Link href='/register' className='btn btn-neutral btn-outline rounded-full px-10' type="button">Register</Link>
-          <Link href='/login' className='btn btn-neutral rounded-full px-10' type="button">Login</Link>
+    <main className="min-h-screen flex items-center justify-center bg-base-200 px-4 py-12">
+      <div className="card w-full max-w-md bg-base-100 shadow-xl border border-base-300">
+        <div className="card-body gap-4">
+          <div className="text-center space-y-1">
+            <h1 className="text-2xl font-bold">Reset Password</h1>
+            <p className="text-sm text-base-content/70">
+              {otpSent
+                ? 'Enter the 6-digit code from your email and choose a strong new password.'
+                : 'Enter your email address to receive a single-use reset code.'}
+            </p>
+          </div>
+
+          {error && (
+            <div className="alert alert-error text-sm py-2.5" role="alert">
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={otpSent ? handleReset : handleSendOtp} className="space-y-3" noValidate>
+            <div className="form-control">
+              <label htmlFor={emailId} className="label py-1">
+                <span className="label-text font-medium">Email</span>
+              </label>
+              <input
+                id={emailId}
+                type="email"
+                name="email"
+                disabled={otpSent}
+                value={formData.email}
+                onChange={handleChange}
+                placeholder="you@example.com"
+                className="input input-bordered w-full"
+                required
+              />
+            </div>
+
+            {otpSent && (
+              <>
+                <div className="form-control">
+                  <label htmlFor={otpId} className="label py-1">
+                    <span className="label-text font-medium">6-Digit Reset Code</span>
+                  </label>
+                  <input
+                    id={otpId}
+                    type="text"
+                    inputMode="numeric"
+                    name="otp"
+                    value={formData.otp}
+                    onChange={handleChange}
+                    placeholder="123456"
+                    className="input input-bordered w-full font-mono tracking-widest"
+                    required
+                  />
+                </div>
+
+                <PasswordInput
+                  label="New Password"
+                  name="newPassword"
+                  value={formData.newPassword}
+                  onChange={handleChange}
+                  autoComplete="new-password"
+                  showStrengthMeter
+                />
+              </>
+            )}
+
+            <button type="submit" disabled={loading} className="btn btn-primary w-full">
+              {loading ? (
+                <>
+                  <span className="loading loading-spinner loading-sm" />
+                  Please wait...
+                </>
+              ) : otpSent ? (
+                'Reset Password'
+              ) : (
+                'Send Reset Code'
+              )}
+            </button>
+          </form>
+
+          <div className="flex justify-between text-sm pt-2">
+            <Link href="/login" className="link link-primary">
+              Back to Sign in
+            </Link>
+            <Link href="/register" className="link link-primary">
+              Create account
+            </Link>
+          </div>
         </div>
-      </form>
-    </div>
+      </div>
+    </main>
   );
 }

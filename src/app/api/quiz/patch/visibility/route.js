@@ -1,48 +1,45 @@
-import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
+import { z } from 'zod';
+import connectDb from '@/lib/db';
 import Quiz from '@/models/quiz';
-import Db from '@/utils/db';
-import jwt from 'jsonwebtoken';
-import { cookies } from 'next/headers';
+import { requireSessionUser } from '@/lib/authSession';
+import { apiError, apiSuccess, handleApiError } from '@/lib/errors';
+import { verifyCsrfOrigin } from '@/lib/csrf';
+import logger from '@/lib/logger';
 
-export async function PATCH(request) {
+const visibilitySchema = z.object({
+  id: z.string().refine((v) => mongoose.isValidObjectId(v), 'Invalid Quiz ID'),
+  visibility: z.enum(['public', 'private']),
+});
+
+export async function PATCH(req) {
+  const csrfBlocked = verifyCsrfOrigin(req);
+  if (csrfBlocked) return csrfBlocked;
+
   try {
-    const cookieStore = cookies();
-    const token = cookieStore.get('token')?.value;
+    const sessionUser = await requireSessionUser();
+    await connectDb();
 
-    if (!token) {
-      return NextResponse.json({ message: 'AUTH ERR: Not logged in' }, { status: 401 });
-    }
-
-    let tokenDetails;
-    try {
-      tokenDetails = jwt.verify(token, process.env.JWT_SECRET);
-    } catch (err) {
-      return NextResponse.json({ message: 'AUTH ERR: Invalid token' }, { status: 401 });
-    }
-
-    const { id, visibility } = await request.json();
-
-    if (!id || !['public', 'private'].includes(visibility)) {
-      return NextResponse.json({ message: 'Invalid data' }, { status: 400 });
-    }
-
-    await Db();
+    const body = await req.json();
+    const { id, visibility } = visibilitySchema.parse(body);
 
     const quiz = await Quiz.findById(id);
     if (!quiz) {
-      return NextResponse.json({ message: 'Quiz not found' }, { status: 404 });
+      return apiError('Quiz not found', { status: 404, code: 'NOT_FOUND' });
     }
 
-    if (quiz.userid !== tokenDetails.data._id) {
-      return NextResponse.json({ message: "AUTH ERR: You don't have access to this quiz" }, { status: 403 });
+    if (String(quiz.userid) !== sessionUser.id) {
+      return apiError('You do not have access to this quiz', {
+        status: 403,
+        code: 'FORBIDDEN',
+      });
     }
 
     quiz.visibility = visibility;
     await quiz.save();
 
-    return NextResponse.json({ message: 'Quiz updated to ' + visibility }, { status: 200 });
+    return apiSuccess({ visibility }, { message: `Quiz visibility updated to ${visibility}` });
   } catch (error) {
-    console.error('Error updating visibility:', error);
-    return NextResponse.json({ message: 'Internal server error' }, { status: 500 });
+    return handleApiError(error, logger);
   }
 }

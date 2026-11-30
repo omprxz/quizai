@@ -1,35 +1,47 @@
-import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import jwt from 'jsonwebtoken';
-import Db from '@/utils/db';
+import connectDb from '@/lib/db';
 import User from '@/models/user';
+import Quiz from '@/models/quiz';
+import ResponseModel from '@/models/response';
+import Flashcard from '@/models/flashcard';
+import { requireSessionUser } from '@/lib/authSession';
+import { apiError, apiSuccess, handleApiError } from '@/lib/errors';
+import { verifyCsrfOrigin } from '@/lib/csrf';
+import { cookies } from 'next/headers';
+import logger from '@/lib/logger';
 
-export async function DELETE() {
+export async function DELETE(req) {
+  const csrfBlocked = verifyCsrfOrigin(req);
+  if (csrfBlocked) return csrfBlocked;
+
   try {
-    await Db();
+    await connectDb();
+    const sessionUser = await requireSessionUser();
 
-    const token = cookies().get('token')?.value;
-
-    if (!token) {
-      return NextResponse.json({ message: 'Token not provided' }, { status: 401 });
-    }
-
-    const tokenDetails = jwt.verify(token, process.env.JWT_SECRET);
-
-    if (!tokenDetails) {
-      return NextResponse.json({ message: 'Invalid token' }, { status: 401 });
-    }
-
-    const result = await User.deleteOne({ _id: tokenDetails.data._id });
-
+    const result = await User.deleteOne({ _id: sessionUser.id });
     if (result.deletedCount === 0) {
-      return NextResponse.json({ message: 'User not found' }, { status: 404 });
+      return apiError('User not found', { status: 404, code: 'NOT_FOUND' });
     }
 
-    return NextResponse.json({ message: 'Account deleted successfully' });
+    // Cascade delete user's quizzes, responses, and flashcards
+    await Promise.all([
+      Quiz.deleteMany({ userid: sessionUser.id }),
+      ResponseModel.deleteMany({ userid: sessionUser.id }),
+      Flashcard.deleteMany({ userid: sessionUser.id }),
+    ]);
 
+    const cookieStore = await cookies();
+    for (const name of [
+      'token',
+      'authjs.session-token',
+      '__Secure-authjs.session-token',
+      'next-auth.session-token',
+      '__Secure-next-auth.session-token',
+    ]) {
+      cookieStore.set(name, '', { maxAge: 0, path: '/' });
+    }
+
+    return apiSuccess({}, { message: 'Account deleted successfully' });
   } catch (error) {
-    console.error('Error deleting account:', error);
-    return NextResponse.json({ message: 'Server error' }, { status: 500 });
+    return handleApiError(error, logger);
   }
 }

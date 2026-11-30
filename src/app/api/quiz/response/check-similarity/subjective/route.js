@@ -1,29 +1,32 @@
-import { NextResponse } from 'next/server';
-const natural = require('natural');
-const { JaroWinklerDistance } = natural;
+import { z } from 'zod';
+import { apiSuccess, handleApiError } from '@/lib/errors';
+import { jaroWinklerDistance } from '@/lib/similarity';
+import logger from '@/lib/logger';
 
-function checkAnswer(userAnswer, correctAnswer) {
-  const similarityScore = JaroWinklerDistance(userAnswer ?? '', correctAnswer ?? '');
-  return { score: similarityScore, correct: similarityScore > 0.5 };
-}
+const similaritySchema = z.object({
+  answers: z
+    .array(
+      z.object({
+        correct: z.string().optional().default(''),
+        user: z.string().optional().default(''),
+        questionId: z.string().nullable().optional().default(null),
+      })
+    )
+    .max(50),
+});
 
 export async function POST(request) {
   try {
-    const { answers } = await request.json();
-  
-    const results = answers.map(({ correct = '', user = '', questionId = null }) => {
-      const { score } = checkAnswer(user, correct);
-      return { score, questionId };
+    const body = await request.json();
+    const { answers } = similaritySchema.parse(body);
+
+    const results = answers.map(({ correct, user, questionId }) => {
+      const score = jaroWinklerDistance(user, correct);
+      return { score, correct: score > 0.7, questionId };
     });
 
-    return NextResponse.json({
-      message: 'Successfully evaluated marks',
-      data: results
-    });
+    return apiSuccess({ data: results }, { message: 'Similarity evaluated' });
   } catch (error) {
-    return NextResponse.json({
-      message: 'Error evaluating marks',
-      error: error.message
-    }, { status: 500 });
+    return handleApiError(error, logger);
   }
 }

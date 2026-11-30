@@ -1,8 +1,13 @@
 {
+  "regions": ["bom1"],
   "functions": {
-    "src/app/api/*.js": {
+    "src/app/api/quiz/**/*.js": {
       "memory": 1024,
       "maxDuration": 60
+    },
+    "src/app/api/rooms/**/*.js": {
+      "memory": 512,
+      "maxDuration": 30
     }
   }
 }
