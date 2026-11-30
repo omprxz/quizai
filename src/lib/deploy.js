@@ -10,8 +10,8 @@ export const DEPLOY_MODES = {
     steps: [
       { id: 'git_pull', label: 'git pull origin main' },
       { id: 'npm_build', label: 'npm run build' },
-      { id: 'pm2_restart', label: 'pm2 restart quizai' },
       { id: 'pm2_save', label: 'pm2 save' },
+      { id: 'pm2_restart', label: 'pm2 restart quizai' },
     ],
   },
   full: {
@@ -21,8 +21,8 @@ export const DEPLOY_MODES = {
       { id: 'git_pull', label: 'git pull origin main' },
       { id: 'npm_install', label: 'npm install (retry --force on failure)' },
       { id: 'npm_build', label: 'npm run build' },
-      { id: 'pm2_restart', label: 'pm2 restart quizai' },
       { id: 'pm2_save', label: 'pm2 save' },
+      { id: 'pm2_restart', label: 'pm2 restart quizai' },
     ],
   },
 };

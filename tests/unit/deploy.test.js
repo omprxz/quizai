@@ -47,15 +47,15 @@ describe('Deploy Auth & Runner Safety', () => {
     expect(DEPLOY_MODES.quick.steps.map((s) => s.id)).toEqual([
       'git_pull',
       'npm_build',
-      'pm2_restart',
       'pm2_save',
+      'pm2_restart',
     ]);
     expect(DEPLOY_MODES.full.steps.map((s) => s.id)).toEqual([
       'git_pull',
       'npm_install',
       'npm_build',
-      'pm2_restart',
       'pm2_save',
+      'pm2_restart',
     ]);
 
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'quizai-deploy-test-'));

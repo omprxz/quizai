@@ -91,7 +91,7 @@ process.on('unhandledRejection', (err) => {
   process.exit(1);
 });
 
-function runCommand(cmd, args) {
+function runCommand(cmd, args, { timeoutMs = 300000 } = {}) {
   return new Promise((resolve) => {
     appendLog(`$ ${cmd} ${args.join(' ')}`);
     const child = spawn(cmd, args, {
@@ -99,6 +99,31 @@ function runCommand(cmd, args) {
       shell: false,
       env: process.env,
     });
+
+    let settled = false;
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(code);
+    };
+
+    const timer = setTimeout(() => {
+      appendLog(`TIMEOUT after ${Math.round(timeoutMs / 1000)}s running ${cmd} ${args.join(' ')}`);
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        finish(124);
+      }, 2000).unref();
+    }, timeoutMs);
 
     child.stdout.on('data', (chunk) => {
       const text = chunk.toString('utf8').trimEnd();
@@ -112,12 +137,63 @@ function runCommand(cmd, args) {
 
     child.on('error', (err) => {
       appendLog(`ERROR spawning ${cmd}: ${err.message}`);
-      resolve(1);
+      finish(1);
     });
 
     child.on('close', (code) => {
-      resolve(code ?? 1);
+      finish(code ?? 1);
     });
+  });
+}
+
+function triggerDetachedPm2Restart(pm2Cmd, name) {
+  return new Promise((resolve) => {
+    const outFd = fs.openSync(logFile, 'a');
+    appendLog(`$ ${pm2Cmd} restart ${name} --update-env (detached)`);
+
+    let settled = false;
+    const child = spawn(pm2Cmd, ['restart', name, '--update-env'], {
+      cwd: rootDir,
+      detached: true,
+      shell: false,
+      stdio: ['ignore', outFd, outFd],
+      env: process.env,
+    });
+
+    const cleanupFd = () => {
+      try {
+        fs.closeSync(outFd);
+      } catch {
+        // ignore
+      }
+    };
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      cleanupFd();
+      resolve({ ok: false, error: err?.message || 'Failed to spawn pm2 restart' });
+    });
+
+    child.on('exit', (code) => {
+      if (settled) return;
+      settled = true;
+      cleanupFd();
+      if (code && code !== 0) {
+        resolve({ ok: false, error: `pm2 restart exited with code ${code}` });
+      } else {
+        resolve({ ok: true });
+      }
+    });
+
+    // Do not wait indefinitely for PM2 restart to finish; unref after brief spawn check
+    setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.unref();
+      cleanupFd();
+      resolve({ ok: true, detached: true });
+    }, 500).unref();
   });
 }
 
@@ -130,7 +206,7 @@ async function main() {
 
   // 1. git pull origin main
   updateStep('git_pull', 'running', 'git_pull');
-  if ((await runCommand('git', ['pull', 'origin', 'main'])) !== 0) {
+  if ((await runCommand('git', ['pull', 'origin', 'main'], { timeoutMs: 60000 })) !== 0) {
     failRun('git_pull', 'git pull origin main failed.');
     process.exit(1);
   }
@@ -138,10 +214,10 @@ async function main() {
 
   // 2. Full Deploy: npm install -> auto-retry with npm install --force if it fails
   if (modeArg === 'full') {
-    const installCode = await runCommand(npmCmd, ['install']);
+    const installCode = await runCommand(npmCmd, ['install'], { timeoutMs: 300000 });
     if (installCode !== 0) {
       appendLog('npm install failed; retrying with npm install --force...');
-      const forceCode = await runCommand(npmCmd, ['install', '--force']);
+      const forceCode = await runCommand(npmCmd, ['install', '--force'], { timeoutMs: 300000 });
       if (forceCode !== 0) {
         failRun('npm_install', 'npm install and npm install --force both failed.');
         process.exit(1);
@@ -151,41 +227,48 @@ async function main() {
   }
 
   // 3. npm run build (NEVER restart PM2 if build fails)
-  if ((await runCommand(npmCmd, ['run', 'build'])) !== 0) {
+  if ((await runCommand(npmCmd, ['run', 'build'], { timeoutMs: 300000 })) !== 0) {
     failRun('npm_build', 'npm run build failed. Running app was not restarted.');
     process.exit(1);
   }
-  updateStep('npm_build', 'done', 'pm2_restart');
+  updateStep('npm_build', 'done', 'pm2_save');
 
-  // 4. pm2 restart quizai --update-env
-  if ((await runCommand(pm2Cmd, ['restart', pm2Name, '--update-env'])) !== 0) {
-    failRun('pm2_restart', `pm2 restart ${pm2Name} failed.`);
-    process.exit(1);
-  }
-  updateStep('pm2_restart', 'done', 'pm2_save');
-
-  // 5. pm2 save
-  if ((await runCommand(pm2Cmd, ['save'])) !== 0) {
+  // 4. pm2 save (bounded timeout; run before detached restart so state is persisted cleanly)
+  if ((await runCommand(pm2Cmd, ['save'], { timeoutMs: 15000 })) !== 0) {
     failRun('pm2_save', 'pm2 save failed.');
     process.exit(1);
   }
-  updateStep('pm2_save', 'done', null);
+  updateStep('pm2_save', 'done', 'pm2_restart');
 
-  const doneState = readState();
-  doneState.status = 'success';
-  doneState.currentStep = null;
-  doneState.finishedAt = new Date().toISOString();
-  doneState.error = null;
-  doneState.lastDeployment = {
-    runId: doneState.runId,
-    mode: doneState.mode,
+  // 5. Persist final deployment state BEFORE triggering non-blocking PM2 restart
+  //    so the dashboard recovers final status immediately once Next.js reconnects.
+  const preRestartState = readState();
+  const finishedAt = new Date().toISOString();
+  preRestartState.status = 'success';
+  preRestartState.currentStep = null;
+  preRestartState.finishedAt = finishedAt;
+  preRestartState.error = null;
+  preRestartState.steps = preRestartState.steps.map((s) =>
+    s.id === 'pm2_restart' || s.id === 'pm2_save' ? { ...s, status: 'done' } : s
+  );
+  preRestartState.lastDeployment = {
+    runId: preRestartState.runId,
+    mode: preRestartState.mode,
     status: 'success',
-    startedAt: doneState.startedAt,
-    finishedAt: doneState.finishedAt,
+    startedAt: preRestartState.startedAt,
+    finishedAt,
     error: null,
   };
-  writeState(doneState);
-  appendLog(`Deployment ${state.runId} (${modeArg}) completed successfully.`);
+  writeState(preRestartState);
+
+  // 6. Trigger PM2 restart in detached/non-blocking mode
+  const restartRes = await triggerDetachedPm2Restart(pm2Cmd, pm2Name);
+  if (!restartRes.ok) {
+    failRun('pm2_restart', restartRes.error);
+    process.exit(1);
+  }
+
+  appendLog(`Deployment ${state.runId} (${modeArg}) succeeded; PM2 restart dispatched.`);
 }
 
 main().catch((err) => {
