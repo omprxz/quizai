@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { signIn } from 'next-auth/react';
+import { signIn, useSession } from 'next-auth/react';
 
 const GOOGLE_PROVIDER = {
   id: 'google',
@@ -29,6 +29,7 @@ const GOOGLE_PROVIDER = {
 };
 
 export default function SocialSigninButton({ callbackUrl = '/dashboard' }) {
+  const { status } = useSession();
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [pending, setPending] = useState(false);
@@ -51,12 +52,34 @@ export default function SocialSigninButton({ callbackUrl = '/dashboard' }) {
     };
   }, []);
 
+  // When Google sign-in finishes in the opened tab, sync this tab to callbackUrl
+  useEffect(() => {
+    if (status === 'authenticated') {
+      const target = callbackUrl && callbackUrl.startsWith('/') && !callbackUrl.startsWith('//')
+        ? callbackUrl
+        : '/dashboard';
+      window.location.assign(new URL(target, window.location.origin).toString());
+    }
+  }, [status, callbackUrl]);
+
   const handleSignIn = async () => {
     if (!googleEnabled || pending) return;
     setPending(true);
+    const authTab = window.open('', '_blank');
     try {
-      await signIn(GOOGLE_PROVIDER.id, { callbackUrl });
+      const res = await signIn(GOOGLE_PROVIDER.id, { callbackUrl, redirect: false });
+      if (res?.url) {
+        if (authTab && !authTab.closed) {
+          authTab.location.href = res.url;
+        } else {
+          window.open(res.url, '_blank');
+        }
+      } else {
+        authTab?.close?.();
+      }
     } catch {
+      authTab?.close?.();
+    } finally {
       setPending(false);
     }
   };
@@ -72,7 +95,7 @@ export default function SocialSigninButton({ callbackUrl = '/dashboard' }) {
           !loaded
             ? 'Checking availability...'
             : googleEnabled
-            ? 'Sign in with Google'
+            ? 'Sign in with Google (opens in new tab)'
             : 'Google OAuth is not configured on this server'
         }
         onClick={handleSignIn}

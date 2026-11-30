@@ -88,10 +88,8 @@ export default function PasswordInput({
           <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] pt-1">
             {[
               { ok: strength.checks.length, text: '8+ characters' },
-              { ok: strength.checks.upper, text: 'Uppercase (A-Z)' },
-              { ok: strength.checks.lower, text: 'Lowercase (a-z)' },
+              { ok: strength.checks.letter, text: 'Letter (A-Z / a-z)' },
               { ok: strength.checks.number, text: 'Number (0-9)' },
-              { ok: strength.checks.symbol, text: 'Symbol (!@#$)' },
               { ok: strength.checks.notCommon, text: 'Not common' },
             ].map((item) => (
               <li

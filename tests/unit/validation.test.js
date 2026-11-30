@@ -16,12 +16,13 @@ describe('Validation & Password Policy', () => {
     expect(escapeRegex('a+b*(c)?[d]')).toBe('a\\+b\\*\\(c\\)\\?\\[d\\]');
   });
 
-  it('enforces strong password rules and blocks common passwords', () => {
+  it('enforces normal password rules and blocks common passwords', () => {
     expect(assertStrongPassword('short').ok).toBe(false);
-    expect(assertStrongPassword('Password123').ok).toBe(false); // missing symbol
+    expect(assertStrongPassword('onlyletters').ok).toBe(false);
     expect(assertStrongPassword('password123').ok).toBe(false);
     expect(evaluatePasswordStrength('password123').color).toBe('red');
 
+    expect(assertStrongPassword('myquiz2026').ok).toBe(true);
     const strong = assertStrongPassword('QuizAI#2026Strong!');
     expect(strong.ok).toBe(true);
     expect(strong.result.color).toBe('green');

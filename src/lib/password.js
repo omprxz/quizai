@@ -24,15 +24,16 @@ const COMMON_PASSWORDS = new Set([
 
 /**
  * Evaluate password strength on a 0..4 scale.
- * Rules for acceptance:
- * - At least 8 characters (max 128)
- * - At least 1 uppercase, 1 lowercase, 1 number, 1 symbol
+ * Rules for acceptance (normal complexity):
+ * - 8 to 128 characters
+ * - At least 1 letter and 1 number
  * - Not in common-password blocklist
  */
 export function evaluatePasswordStrength(password) {
   const pwd = typeof password === 'string' ? password : '';
   const checks = {
     length: pwd.length >= 8 && pwd.length <= 128,
+    letter: /[A-Za-z]/.test(pwd),
     lower: /[a-z]/.test(pwd),
     upper: /[A-Z]/.test(pwd),
     number: /\d/.test(pwd),
@@ -72,18 +73,14 @@ export function evaluatePasswordStrength(password) {
 
   const valid =
     checks.length &&
-    checks.lower &&
-    checks.upper &&
+    checks.letter &&
     checks.number &&
-    checks.symbol &&
     checks.notCommon;
 
   const missing = [];
   if (!checks.length) missing.push('8–128 characters');
-  if (!checks.upper) missing.push('an uppercase letter');
-  if (!checks.lower) missing.push('a lowercase letter');
+  if (!checks.letter) missing.push('a letter');
   if (!checks.number) missing.push('a number');
-  if (!checks.symbol) missing.push('a symbol (!@#$...)');
   if (!checks.notCommon) missing.push('a less common password');
 
   return {
