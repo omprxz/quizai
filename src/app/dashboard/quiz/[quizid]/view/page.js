@@ -12,6 +12,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Award,
+  Play,
+  Timer,
 } from 'lucide-react';
 import showToast from '@/components/showToast';
 import { Modal, ScoreRing } from '@/components/ui';
@@ -43,6 +45,7 @@ export default function TakeQuizPage() {
 
   const [remainingSec, setRemainingSec] = useState(null);
   const [hasTimer, setHasTimer] = useState(false);
+  const [timerStarted, setTimerStarted] = useState(false);
   const initialDurationRef = useRef(null);
   const startTimeRef = useRef(0);
   const questionEnterRef = useRef(0);
@@ -83,9 +86,12 @@ export default function TakeQuizPage() {
           initialDurationRef.current = loaded.duration;
           setRemainingSec(loaded.duration);
           setHasTimer(true);
+          setTimerStarted(false);
+        } else {
+          setTimerStarted(true);
+          startTimeRef.current = Date.now();
+          questionEnterRef.current = Date.now();
         }
-        startTimeRef.current = Date.now();
-        questionEnterRef.current = Date.now();
         setStatus('ready');
       })
       .catch((err) => {
@@ -164,7 +170,7 @@ export default function TakeQuizPage() {
 
   // Countdown interval without thrashing on every tick
   useEffect(() => {
-    if (status !== 'ready' || !hasTimer || isSubmitted) return;
+    if (status !== 'ready' || !hasTimer || !timerStarted || isSubmitted) return;
 
     const timer = setInterval(() => {
       setRemainingSec((prev) => {
@@ -177,7 +183,7 @@ export default function TakeQuizPage() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [status, hasTimer, isSubmitted, handleSubmit]);
+  }, [status, hasTimer, timerStarted, isSubmitted, handleSubmit]);
 
   const handleSelectOption = useCallback((questionId, optionId, isSingle) => {
     if (isSubmitted) return;
@@ -196,7 +202,7 @@ export default function TakeQuizPage() {
 
   // Keyboard shortcuts in focus mode
   useEffect(() => {
-    if (status !== 'ready' || !focusMode || isSubmitted || !quiz?.questions?.length) return;
+    if (status !== 'ready' || !timerStarted || !focusMode || isSubmitted || !quiz?.questions?.length) return;
     const onKeyDown = (e) => {
       const tag = e.target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
@@ -219,7 +225,7 @@ export default function TakeQuizPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [status, focusMode, isSubmitted, quiz, currentIdx, recordQuestionTime, handleSelectOption]);
+  }, [status, timerStarted, focusMode, isSubmitted, quiz, currentIdx, recordQuestionTime, handleSelectOption]);
 
   if (status === 'loading') {
     return (
@@ -251,6 +257,146 @@ export default function TakeQuizPage() {
   const progressPct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
 
   const visibleQuestions = focusMode ? [questions[currentIdx]].filter(Boolean) : questions;
+
+  const handleStartTimedQuiz = () => {
+    startTimeRef.current = Date.now();
+    questionEnterRef.current = Date.now();
+    setTimerStarted(true);
+  };
+
+  if (hasTimer && !timerStarted) {
+    return (
+      <main className="relative min-h-[calc(100vh-4rem)] overflow-hidden flex items-center justify-center px-4 py-10 bg-base-200/40">
+        {/* Crisp decorative SVG background graphics (unblurred) */}
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full text-primary/15"
+          viewBox="0 0 1200 800"
+          preserveAspectRatio="xMidYMid slice"
+          fill="none"
+        >
+          <defs>
+            <pattern id="quiz-dot-grid" width="36" height="36" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1.5" fill="currentColor" opacity="0.45" />
+            </pattern>
+          </defs>
+          <rect width="1200" height="800" fill="url(#quiz-dot-grid)" />
+
+          {/* Floating geometric rings & arcs */}
+          <circle cx="150" cy="140" r="95" stroke="currentColor" strokeWidth="2" strokeDasharray="8 8" />
+          <circle cx="150" cy="140" r="54" stroke="currentColor" strokeWidth="1.5" opacity="0.7" />
+          <circle cx="1040" cy="650" r="120" stroke="currentColor" strokeWidth="2" strokeDasharray="10 10" />
+          <circle cx="1040" cy="650" r="72" fill="currentColor" opacity="0.08" />
+
+          {/* Abstract waves */}
+          <path
+            d="M-40 620 C 180 540, 340 700, 560 620 C 780 540, 960 690, 1240 590"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            opacity="0.55"
+          />
+          <path
+            d="M-40 190 C 200 120, 400 260, 640 175 C 860 100, 1020 220, 1240 150"
+            stroke="currentColor"
+            strokeWidth="2"
+            opacity="0.4"
+          />
+
+          {/* Polygons & sparkles */}
+          <polygon
+            points="980,110 1025,140 1010,192 952,192 936,140"
+            stroke="currentColor"
+            strokeWidth="2"
+            opacity="0.65"
+          />
+          <rect
+            x="170"
+            y="530"
+            width="64"
+            height="64"
+            rx="14"
+            transform="rotate(18 202 562)"
+            stroke="currentColor"
+            strokeWidth="2"
+            opacity="0.65"
+          />
+          <path
+            d="M330 220 L338 242 L360 250 L338 258 L330 280 L322 258 L300 250 L322 242 Z"
+            fill="currentColor"
+            opacity="0.45"
+          />
+          <path
+            d="M880 430 L886 446 L902 452 L886 458 L880 474 L874 458 L858 452 L874 446 Z"
+            fill="currentColor"
+            opacity="0.45"
+          />
+        </svg>
+
+        {/* Custom Smooth Section Confirmation Modal (no background blur) */}
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/35 px-4 transition-opacity duration-300"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="timed-quiz-confirm-title"
+        >
+          <section className="w-full max-w-md rounded-3xl bg-base-100 border border-base-300 shadow-2xl p-6 sm:p-7 space-y-5 animate-[fadeIn_220ms_ease-out]">
+            <div className="flex items-center gap-3">
+              <div className="h-12 w-12 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                <Timer className="h-6 w-6" />
+              </div>
+              <div className="min-w-0">
+                <span className="badge badge-primary badge-outline badge-xs font-semibold uppercase tracking-wider">
+                  Timed Quiz
+                </span>
+                <h1 id="timed-quiz-confirm-title" className="text-xl font-bold truncate mt-0.5">
+                  {quiz.title || 'Ready to begin?'}
+                </h1>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 bg-base-200/80 border border-base-300 rounded-2xl p-3.5 text-center">
+              <div>
+                <p className="text-[11px] text-base-content/65">Time Limit</p>
+                <p className="font-bold text-sm text-primary font-mono mt-0.5">
+                  {formatTime(remainingSec)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-base-content/65">Questions</p>
+                <p className="font-bold text-sm mt-0.5">{questions.length}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-base-content/65">Difficulty</p>
+                <p className="font-bold text-sm mt-0.5">{quiz.level || 'Medium'}</p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-warning/10 border border-warning/30 px-4 py-3 text-xs text-base-content/85 space-y-1">
+              <p className="font-semibold text-warning-content">Before you start:</p>
+              <ul className="list-disc list-inside space-y-0.5 text-base-content/75">
+                <li>Questions and options stay hidden until you click Start.</li>
+                <li>The countdown timer starts immediately once you confirm.</li>
+                <li>Your answers will auto-submit when the timer reaches zero.</li>
+              </ul>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+              <Link href="/dashboard" className="btn btn-ghost btn-sm sm:btn-md">
+                Go Back
+              </Link>
+              <button
+                type="button"
+                onClick={handleStartTimedQuiz}
+                className="btn btn-primary btn-sm sm:btn-md gap-2 shadow-sm"
+              >
+                <Play className="h-4 w-4" /> Start Timed Quiz
+              </button>
+            </div>
+          </section>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
