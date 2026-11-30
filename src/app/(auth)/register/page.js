@@ -2,7 +2,7 @@
 
 import { Suspense, useId, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import showToast from '@/components/showToast';
 import PasswordInput from '@/components/PasswordInput';
 import SocialSigninButton from '@/components/socialSignin/socialSignin';
@@ -10,6 +10,7 @@ import { emailSchema } from '@/lib/validation';
 import { assertStrongPassword } from '@/lib/password';
 
 function RegisterForm() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const callbackUrl = searchParams?.get('callbackUrl') || '/dashboard';
   const nameId = useId();
@@ -65,8 +66,17 @@ function RegisterForm() {
         setFormError(data.message || 'Unable to register');
         return;
       }
-      setRegisteredEmail(emailCheck.data);
       setFormData({ name: '', email: '', password: '' });
+      if (data?.verificationRequired === false) {
+        showToast.success('Account created! You can sign in now.');
+        const target =
+          callbackUrl && callbackUrl !== '/dashboard'
+            ? `/login?callbackUrl=${encodeURIComponent(callbackUrl)}`
+            : '/login';
+        router.push(target);
+        return;
+      }
+      setRegisteredEmail(emailCheck.data);
       showToast.success('Account created! Check your email to verify.');
     } catch {
       setFormError('Network error while creating account');

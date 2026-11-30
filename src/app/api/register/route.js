@@ -51,13 +51,24 @@ export async function POST(req) {
       );
     }
 
+    const requireVerification = process.env.REQUIRE_EMAIL_VERIFICATION !== 'false';
     const hashedPassword = await bcrypt.hash(password, 12);
     await User.create({
       name,
       email,
       password: hashedPassword,
-      emailVerified: null,
+      emailVerified: requireVerification ? null : new Date(),
     });
+
+    if (!requireVerification) {
+      return apiSuccess(
+        { verificationRequired: false },
+        {
+          message: 'Account created successfully! You can sign in now.',
+          status: 201,
+        }
+      );
+    }
 
     const { raw, hash } = generateOpaqueToken(32);
     await Otp.deleteMany({ email, purpose: 'verify_email' });
