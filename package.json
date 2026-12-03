@@ -21,7 +21,7 @@
     "bcryptjs": "^3.0.3",
     "canvas-confetti": "^1.9.4",
     "cheerio": "^1.2.0",
-    "daisyui": "^4.12.24",
+    "daisyui": "^5.8.3",
     "date-fns": "^4.1.0",
     "dotenv": "^16.4.7",
     "jose": "^6.2.18",
